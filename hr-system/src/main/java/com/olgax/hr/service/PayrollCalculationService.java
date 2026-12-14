@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * PayrollCalculationService (v0.1)
@@ -17,7 +18,7 @@ import java.util.List;
  * Provides core payroll calculation logic:
  * - Gross Pay = Basic Salary + Allowances (Housing + Transport + Other)
  * - Deductions = Sum of fixed and percentage-based employee deductions
- * - Tax = Calculated tax withholding (from explicit tax deductions or progressive tax rule)
+ * - Tax = explicitly configured deduction whose name contains "tax"
  * - Net Pay = Gross Pay - (Tax + Deductions)
  */
 @Service
@@ -105,12 +106,17 @@ public class PayrollCalculationService {
             throw new PayrollProcessingException("Salary structure cannot be null");
         }
 
-        BigDecimal basicSalary = structure.getBasicSalary() != null 
-                ? structure.getBasicSalary().setScale(SCALE, ROUNDING_MODE) 
-                : BigDecimal.ZERO.setScale(SCALE, ROUNDING_MODE);
+        if (structure.getBasicSalary() == null) {
+            throw new PayrollProcessingException("Basic salary is required");
+        }
+        BigDecimal basicSalary = structure.getBasicSalary().setScale(SCALE, ROUNDING_MODE);
+        validateNonNegative(basicSalary, "Basic salary");
 
+        validateNonNegative(valueOrZero(structure.getHousingAllowance()), "Housing allowance");
+        validateNonNegative(valueOrZero(structure.getTransportAllowance()), "Transport allowance");
+        validateNonNegative(valueOrZero(structure.getOtherAllowances()), "Other allowances");
         BigDecimal allowances = structure.getTotalAllowances().setScale(SCALE, ROUNDING_MODE);
-        BigDecimal grossPay = basicSalary.add(allowances).setScale(SCALE, ROUNDING_MODE);
+        validateNonNegative(allowances, "Allowances");
 
         BigDecimal computedDeductions = BigDecimal.ZERO;
         BigDecimal computedTax = BigDecimal.ZERO;
@@ -118,18 +124,31 @@ public class PayrollCalculationService {
         List<Deduction> deductions = structure.getDeductions();
         if (deductions != null && !deductions.isEmpty()) {
             for (Deduction deduction : deductions) {
-                BigDecimal deductionValue = BigDecimal.ZERO;
-
-                if (deduction.getType() == DeductionType.PERCENTAGE && deduction.getPercentage() != null) {
-                    // Percentage is calculated against basic salary
+                if (deduction == null) {
+                    throw new PayrollProcessingException("Deduction cannot be null");
+                }
+                if (deduction.getType() == null) {
+                    throw new PayrollProcessingException("Deduction type is required");
+                }
+                BigDecimal deductionValue;
+                if (deduction.getType() == DeductionType.PERCENTAGE) {
+                    if (deduction.getPercentage() == null
+                            || deduction.getPercentage().compareTo(BigDecimal.ZERO) < 0
+                            || deduction.getPercentage().compareTo(BigDecimal.valueOf(100)) > 0) {
+                        throw new PayrollProcessingException("Deduction percentage must be between 0 and 100");
+                    }
                     deductionValue = basicSalary.multiply(deduction.getPercentage())
                             .divide(BigDecimal.valueOf(100), SCALE, ROUNDING_MODE);
-                } else if (deduction.getAmount() != null) {
+                } else {
+                    if (deduction.getAmount() == null) {
+                        throw new PayrollProcessingException("Fixed deduction amount is required");
+                    }
                     deductionValue = deduction.getAmount().setScale(SCALE, ROUNDING_MODE);
                 }
+                validateNonNegative(deductionValue, "Deduction");
 
-                // If name denotes tax, classify under tax; otherwise non-tax deduction
-                if (deduction.getName() != null && deduction.getName().toLowerCase().contains("tax")) {
+                if (deduction.getName() != null
+                        && deduction.getName().toLowerCase(Locale.ROOT).contains("tax")) {
                     computedTax = computedTax.add(deductionValue);
                 } else {
                     computedDeductions = computedDeductions.add(deductionValue);
@@ -137,39 +156,16 @@ public class PayrollCalculationService {
             }
         }
 
-        // If no explicit tax deduction is configured on the salary structure, apply standard tax rule
-        if (computedTax.compareTo(BigDecimal.ZERO) == 0 && grossPay.compareTo(BigDecimal.ZERO) > 0) {
-            computedTax = calculateStandardTax(grossPay);
-        }
-
         return calculateNetPay(basicSalary, allowances, computedDeductions, computedTax);
     }
 
-    /**
-     * Standard Progressive Tax Bracket (v0.1):
-     * - First 1,000: 0% tax (Tax-free allowance)
-     * - 1,001 to 3,000: 5% on amount over 1,000
-     * - 3,001+: 100 + 10% on amount over 3,000
-     *
-     * @param taxableGross total gross income
-     * @return calculated tax amount
-     */
-    public BigDecimal calculateStandardTax(BigDecimal taxableGross) {
-        if (taxableGross == null || taxableGross.compareTo(BigDecimal.valueOf(1000)) <= 0) {
-            return BigDecimal.ZERO.setScale(SCALE, ROUNDING_MODE);
+    private void validateNonNegative(BigDecimal amount, String fieldName) {
+        if (amount.compareTo(BigDecimal.ZERO) < 0) {
+            throw new PayrollProcessingException(fieldName + " cannot be negative");
         }
+    }
 
-        BigDecimal tax;
-        if (taxableGross.compareTo(BigDecimal.valueOf(3000)) <= 0) {
-            tax = taxableGross.subtract(BigDecimal.valueOf(1000))
-                    .multiply(BigDecimal.valueOf(0.05));
-        } else {
-            BigDecimal baseTier = BigDecimal.valueOf(100); // (3000 - 1000) * 0.05
-            BigDecimal upperTier = taxableGross.subtract(BigDecimal.valueOf(3000))
-                    .multiply(BigDecimal.valueOf(0.10));
-            tax = baseTier.add(upperTier);
-        }
-
-        return tax.setScale(SCALE, ROUNDING_MODE);
+    private BigDecimal valueOrZero(BigDecimal amount) {
+        return amount == null ? BigDecimal.ZERO : amount;
     }
 }

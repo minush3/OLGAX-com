@@ -2,6 +2,9 @@ package com.olgax.hr.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -17,6 +20,7 @@ import java.util.List;
 public class PayrollRunRequestDto {
 
     @NotBlank(message = "Payroll period is required (e.g. 2026-10)")
+    @Pattern(regexp = "\\d{4}-(0[1-9]|1[0-2])", message = "Payroll period must use YYYY-MM format")
     private String period;
 
     @NotNull(message = "Payroll start date is required")
@@ -31,7 +35,7 @@ public class PayrollRunRequestDto {
      * Optional list of employee IDs to run payroll for.
      * If null or empty, payroll is processed for all active employees with an active salary structure.
      */
-    private List<Long> employeeIds;
+    private List<@NotNull @Positive Long> employeeIds;
 
     private String notes;
 }

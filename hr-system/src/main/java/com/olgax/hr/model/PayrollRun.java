@@ -11,7 +11,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "payroll_runs")
+@Table(name = "payroll_runs", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_payroll_run_period", columnNames = "period")
+})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -37,7 +39,7 @@ public class PayrollRun {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     @Builder.Default
-    private PayrollStatus status = PayrollStatus.COMPLETED;
+    private PayrollStatus status = PayrollStatus.DRAFT;
 
     @Column(nullable = false, precision = 14, scale = 2)
     @Builder.Default

@@ -65,7 +65,7 @@ class PayrollServiceTest {
                 .basicSalary(new BigDecimal("3000.00"))
                 .housingAllowance(new BigDecimal("500.00"))
                 .transportAllowance(new BigDecimal("200.00"))
-                .currency("USD")
+                .currency("LKR")
                 .effectiveDate(LocalDate.now())
                 .active(true)
                 .build();
@@ -101,6 +101,7 @@ class PayrollServiceTest {
 
         assertNotNull(response);
         assertEquals("2026-10", response.getPeriod());
+        assertEquals(PayrollStatus.DRAFT, response.getStatus());
         assertEquals(1, response.getTotalEmployees());
         assertEquals(new BigDecimal("3000.00"), response.getTotalBasicSalary());
         assertEquals(new BigDecimal("700.00"), response.getTotalAllowances());
@@ -136,5 +137,30 @@ class PayrollServiceTest {
                 .build();
 
         assertThrows(PayrollProcessingException.class, () -> payrollService.triggerPayrollRun(request));
+    }
+
+    @Test
+    void testPayrollRunStatusTransitionsAndRejectsSkippingApproval() {
+        Payslip payslip = Payslip.builder().status("DRAFT").build();
+        PayrollRun run = PayrollRun.builder()
+                .id(100L)
+                .period("2026-10")
+                .status(PayrollStatus.DRAFT)
+                .payslips(List.of(payslip))
+                .build();
+        when(payrollRunRepository.findById(100L)).thenReturn(Optional.of(run));
+        when(payrollRunRepository.save(any(PayrollRun.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThrows(PayrollProcessingException.class,
+                () -> payrollService.updatePayrollRunStatus(100L, PayrollStatus.PAID));
+
+        PayrollRunResponseDto approved = payrollService.updatePayrollRunStatus(100L, PayrollStatus.APPROVED);
+        assertEquals(PayrollStatus.APPROVED, approved.getStatus());
+        assertEquals("APPROVED", payslip.getStatus());
+
+        PayrollRunResponseDto paid = payrollService.updatePayrollRunStatus(100L, PayrollStatus.PAID);
+        assertEquals(PayrollStatus.PAID, paid.getStatus());
+        assertEquals("PAID", payslip.getStatus());
+        assertNotNull(paid.getPaymentDate());
     }
 }

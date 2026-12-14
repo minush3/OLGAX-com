@@ -2,7 +2,9 @@ package com.olgax.hr.model;
 
 public enum PayrollStatus {
     DRAFT,
-    COMPLETED,
+    APPROVED,
     PAID,
+    // Retained so pre-existing rows remain readable.
+    COMPLETED,
     CANCELLED
 }

@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,9 +44,12 @@ public class PayrollService {
      * Computes payslips for each eligible employee using the PayrollCalculationService (v0.1).
      *
      * @param request details of the payroll run
-     * @return the completed PayrollRunResponseDto
+     * @return the generated draft PayrollRunResponseDto
      */
     public PayrollRunResponseDto triggerPayrollRun(PayrollRunRequestDto request) {
+        if (request.getPeriod() == null || request.getStartDate() == null || request.getEndDate() == null) {
+            throw new PayrollProcessingException("Payroll period, start date, and end date are required");
+        }
         if (request.getStartDate().isAfter(request.getEndDate())) {
             throw new PayrollProcessingException("Payroll start date cannot be after end date");
         }
@@ -58,8 +62,11 @@ public class PayrollService {
         List<Employee> targetEmployees;
         if (request.getEmployeeIds() != null && !request.getEmployeeIds().isEmpty()) {
             targetEmployees = employeeRepository.findAllById(request.getEmployeeIds());
-            if (targetEmployees.isEmpty()) {
-                throw new PayrollProcessingException("No matching employees found for the provided IDs");
+            if (targetEmployees.size() != request.getEmployeeIds().stream().distinct().count()) {
+                throw new PayrollProcessingException("One or more requested employees could not be found");
+            }
+            if (targetEmployees.stream().anyMatch(employee -> !employee.isActive())) {
+                throw new PayrollProcessingException("Payroll can only be processed for active employees");
             }
         } else {
             // All active employees
@@ -77,7 +84,7 @@ public class PayrollService {
                 .startDate(request.getStartDate())
                 .endDate(request.getEndDate())
                 .paymentDate(request.getPaymentDate())
-                .status(PayrollStatus.COMPLETED)
+                .status(PayrollStatus.DRAFT)
                 .notes(request.getNotes())
                 .processedAt(LocalDateTime.now())
                 .payslips(new ArrayList<>())
@@ -116,7 +123,7 @@ public class PayrollService {
                     .totalDeductions(calc.getTotalDeductions())
                     .netPay(calc.getNetPay())
                     .currency(structure.getCurrency())
-                    .status("GENERATED")
+                    .status("DRAFT")
                     .generatedAt(LocalDateTime.now())
                     .build();
 
@@ -146,6 +153,32 @@ public class PayrollService {
 
         PayrollRun savedRun = payrollRunRepository.save(payrollRun);
         return mapToResponseDto(savedRun, true);
+    }
+
+    public PayrollRunResponseDto updatePayrollRunStatus(Long id, PayrollStatus newStatus) {
+        if (newStatus == null) {
+            throw new PayrollProcessingException("Payroll status is required");
+        }
+        PayrollRun run = payrollRunRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("PayrollRun", "id", id));
+
+        boolean validTransition = (run.getStatus() == PayrollStatus.DRAFT && newStatus == PayrollStatus.APPROVED)
+                || (run.getStatus() == PayrollStatus.APPROVED && newStatus == PayrollStatus.PAID);
+        if (!validTransition) {
+            throw new PayrollProcessingException(
+                    "Invalid payroll status transition from " + run.getStatus() + " to " + newStatus);
+        }
+
+        run.setStatus(newStatus);
+        if (newStatus == PayrollStatus.PAID) {
+            if (run.getPaymentDate() == null) {
+                run.setPaymentDate(LocalDate.now());
+            }
+            run.getPayslips().forEach(payslip -> payslip.setStatus(PayrollStatus.PAID.name()));
+        } else {
+            run.getPayslips().forEach(payslip -> payslip.setStatus(PayrollStatus.APPROVED.name()));
+        }
+        return mapToResponseDto(payrollRunRepository.save(run), true);
     }
 
     @Transactional(readOnly = true)

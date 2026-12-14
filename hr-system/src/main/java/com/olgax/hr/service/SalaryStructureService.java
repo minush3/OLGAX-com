@@ -1,8 +1,10 @@
 package com.olgax.hr.service;
 
 import com.olgax.hr.dto.*;
+import com.olgax.hr.exception.PayrollProcessingException;
 import com.olgax.hr.exception.ResourceNotFoundException;
 import com.olgax.hr.model.Deduction;
+import com.olgax.hr.model.DeductionType;
 import com.olgax.hr.model.Employee;
 import com.olgax.hr.model.SalaryStructure;
 import com.olgax.hr.repository.DeductionRepository;
@@ -31,6 +33,7 @@ public class SalaryStructureService {
     private DeductionRepository deductionRepository;
 
     public SalaryStructureResponseDto createSalaryStructure(SalaryStructureRequestDto request) {
+        validateDeductions(request.getDeductions());
         Employee employee = employeeRepository.findById(request.getEmployeeId())
                 .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", request.getEmployeeId()));
 
@@ -49,7 +52,7 @@ public class SalaryStructureService {
                 .housingAllowance(request.getHousingAllowance() != null ? request.getHousingAllowance() : BigDecimal.ZERO)
                 .transportAllowance(request.getTransportAllowance() != null ? request.getTransportAllowance() : BigDecimal.ZERO)
                 .otherAllowances(request.getOtherAllowances() != null ? request.getOtherAllowances() : BigDecimal.ZERO)
-                .currency(request.getCurrency() != null ? request.getCurrency() : "USD")
+                .currency(request.getCurrency() != null ? request.getCurrency() : "LKR")
                 .effectiveDate(request.getEffectiveDate())
                 .active(request.getActive() != null ? request.getActive() : true)
                 .deductions(new ArrayList<>())
@@ -98,6 +101,7 @@ public class SalaryStructureService {
     }
 
     public SalaryStructureResponseDto updateSalaryStructure(Long id, SalaryStructureRequestDto request) {
+        validateDeductions(request.getDeductions());
         SalaryStructure salaryStructure = salaryStructureRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("SalaryStructure", "id", id));
 
@@ -122,7 +126,7 @@ public class SalaryStructureService {
         salaryStructure.setHousingAllowance(request.getHousingAllowance() != null ? request.getHousingAllowance() : BigDecimal.ZERO);
         salaryStructure.setTransportAllowance(request.getTransportAllowance() != null ? request.getTransportAllowance() : BigDecimal.ZERO);
         salaryStructure.setOtherAllowances(request.getOtherAllowances() != null ? request.getOtherAllowances() : BigDecimal.ZERO);
-        salaryStructure.setCurrency(request.getCurrency() != null ? request.getCurrency() : "USD");
+        salaryStructure.setCurrency(request.getCurrency() != null ? request.getCurrency() : "LKR");
         salaryStructure.setEffectiveDate(request.getEffectiveDate());
         salaryStructure.setActive(request.getActive() != null ? request.getActive() : true);
 
@@ -153,6 +157,7 @@ public class SalaryStructureService {
     }
 
     public DeductionResponseDto addDeduction(Long salaryStructureId, DeductionRequestDto deductionDto) {
+        validateDeduction(deductionDto);
         SalaryStructure salaryStructure = salaryStructureRepository.findById(salaryStructureId)
                 .orElseThrow(() -> new ResourceNotFoundException("SalaryStructure", "id", salaryStructureId));
 
@@ -170,15 +175,49 @@ public class SalaryStructureService {
         return mapDeductionToDto(savedDeduction);
     }
 
+    @Transactional(readOnly = true)
+    public List<DeductionResponseDto> getDeductions(Long salaryStructureId) {
+        if (!salaryStructureRepository.existsById(salaryStructureId)) {
+            throw new ResourceNotFoundException("SalaryStructure", "id", salaryStructureId);
+        }
+        return deductionRepository.findBySalaryStructureId(salaryStructureId).stream()
+                .map(this::mapDeductionToDto)
+                .collect(Collectors.toList());
+    }
+
+    public DeductionResponseDto updateDeduction(
+            Long salaryStructureId, Long deductionId, DeductionRequestDto request) {
+        validateDeduction(request);
+        SalaryStructure salaryStructure = salaryStructureRepository.findById(salaryStructureId)
+                .orElseThrow(() -> new ResourceNotFoundException("SalaryStructure", "id", salaryStructureId));
+        Deduction deduction = findDeductionForStructure(salaryStructure, deductionId);
+
+        deduction.setName(request.getName());
+        deduction.setType(request.getType());
+        deduction.setAmount(request.getAmount() != null ? request.getAmount() : BigDecimal.ZERO);
+        deduction.setPercentage(request.getPercentage());
+        deduction.setDescription(request.getDescription());
+        return mapDeductionToDto(deductionRepository.save(deduction));
+    }
+
     public void removeDeduction(Long salaryStructureId, Long deductionId) {
         SalaryStructure salaryStructure = salaryStructureRepository.findById(salaryStructureId)
                 .orElseThrow(() -> new ResourceNotFoundException("SalaryStructure", "id", salaryStructureId));
 
-        Deduction deduction = deductionRepository.findById(deductionId)
-                .orElseThrow(() -> new ResourceNotFoundException("Deduction", "id", deductionId));
+        Deduction deduction = findDeductionForStructure(salaryStructure, deductionId);
 
         salaryStructure.removeDeduction(deduction);
         deductionRepository.delete(deduction);
+    }
+
+    private Deduction findDeductionForStructure(SalaryStructure salaryStructure, Long deductionId) {
+        Deduction deduction = deductionRepository.findById(deductionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Deduction", "id", deductionId));
+        if (deduction.getSalaryStructure() == null
+                || !salaryStructure.getId().equals(deduction.getSalaryStructure().getId())) {
+            throw new ResourceNotFoundException("Deduction", "id", deductionId);
+        }
+        return deduction;
     }
 
     public SalaryStructureResponseDto mapToResponseDto(SalaryStructure entity) {
@@ -217,5 +256,31 @@ public class SalaryStructureService {
                 .percentage(deduction.getPercentage())
                 .description(deduction.getDescription())
                 .build();
+    }
+
+    private void validateDeductions(List<DeductionRequestDto> deductions) {
+        if (deductions != null) {
+            deductions.forEach(this::validateDeduction);
+        }
+    }
+
+    private void validateDeduction(DeductionRequestDto deduction) {
+        if (deduction == null || deduction.getType() == null) {
+            throw new PayrollProcessingException("Deduction type is required");
+        }
+        if (deduction.getType() == DeductionType.PERCENTAGE
+                && (deduction.getPercentage() == null
+                || deduction.getPercentage().compareTo(BigDecimal.ZERO) < 0
+                || deduction.getPercentage().compareTo(BigDecimal.valueOf(100)) > 0)) {
+            throw new PayrollProcessingException("Percentage deductions require a percentage between 0 and 100");
+        }
+        if (deduction.getType() == DeductionType.FIXED) {
+            if (deduction.getAmount() == null) {
+                throw new PayrollProcessingException("Fixed deduction amount is required");
+            }
+            if (deduction.getAmount().compareTo(BigDecimal.ZERO) < 0) {
+                throw new PayrollProcessingException("Fixed deduction amount cannot be negative");
+            }
+        }
     }
 }

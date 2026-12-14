@@ -30,6 +30,7 @@ A modern, full-stack enterprise Human Resource and Payroll Management System. **
   - [Departments & Positions](#departments--positions)
   - [Salary Structures & Deductions](#salary-structures--deductions)
   - [Payroll Runs & Payslips](#payroll-runs--payslips)
+  - [Contractor Payments](#contractor-payments)
 - [Running Automated Tests](#-running-automated-tests)
 - [Troubleshooting & FAQs](#-troubleshooting--faqs)
 - [License](#-license)
@@ -50,8 +51,9 @@ A modern, full-stack enterprise Human Resource and Payroll Management System. **
 - **⚡ Automated Payroll Engine**:
   - Period-based payroll run triggers (`startDate`, `endDate`, `paymentDate`).
   - Automated calculation of gross pay, itemized deductions, and net salary.
-  - Lifecycle state tracking (`DRAFT`, `PROCESSING`, `COMPLETED`, `FAILED`).
+  - Lifecycle state tracking (`DRAFT` → `APPROVED` → `PAID`).
   - Detailed payslip generation accessible per employee or payroll run.
+  - Configurable deductions only: the v0.1 engine does not apply country-specific or automatic tax rules.
 - **📊 Interactive Frontend Dashboards**:
   - Responsive web interface built with **Next.js 16**, **React 19**, and **Tailwind CSS v4**.
   - Real-time search, interactive dialogs, and comprehensive payroll management dashboard (`/payroll`).
@@ -322,6 +324,8 @@ All backend endpoints are prefixed with `/api/v1`.
 | `PUT` | `/api/v1/salary-structures/{id}` | Update salary structure details |
 | `DELETE` | `/api/v1/salary-structures/{id}` | Delete a salary structure |
 | `POST` | `/api/v1/salary-structures/{id}/deductions` | Add deduction rule (fixed or %) |
+| `GET` | `/api/v1/salary-structures/{id}/deductions` | List deduction rules |
+| `PUT` | `/api/v1/salary-structures/{id}/deductions/{dedId}` | Update a deduction rule |
 | `DELETE` | `/api/v1/salary-structures/{id}/deductions/{dedId}` | Remove deduction rule |
 
 #### Example: Create Salary Structure (`POST /api/v1/salary-structures`)
@@ -329,13 +333,21 @@ All backend endpoints are prefixed with `/api/v1`.
 ```json
 {
   "employeeId": 1,
-  "baseSalary": 5000.00,
-  "allowances": 500.00,
-  "bonus": 250.00,
-  "effectiveFrom": "2026-01-01",
-  "active": true
+  "basicSalary": 5000.00,
+  "housingAllowance": 500.00,
+  "transportAllowance": 100.00,
+  "otherAllowances": 250.00,
+  "currency": "LKR",
+  "effectiveDate": "2026-01-01",
+  "active": true,
+  "deductions": [
+    { "name": "Health Insurance", "type": "FIXED", "amount": 75.00 },
+    { "name": "Income Tax", "type": "PERCENTAGE", "percentage": 5.00 }
+  ]
 }
 ```
+
+For v0.1, percentages are calculated against basic salary. Tax is not legally calculated: configure it as a deduction (use a deduction name containing `tax` to classify it as tax in the payslip). Gross pay is basic salary plus all allowances; net pay subtracts all configured deductions, including tax. No implicit tax is applied.
 
 ---
 
@@ -346,19 +358,36 @@ All backend endpoints are prefixed with `/api/v1`.
 | `POST` | `/api/v1/payroll-runs` | Trigger a new payroll run for a pay period |
 | `GET` | `/api/v1/payroll-runs` | Get all payroll runs history |
 | `GET` | `/api/v1/payroll-runs/{id}` | Get summary of a specific payroll run |
+| `PATCH` | `/api/v1/payroll-runs/{id}/status` | Move a run from `DRAFT` to `APPROVED`, then `PAID` |
 | `GET` | `/api/v1/payroll-runs/{id}/payslips` | List all generated payslips for a payroll run |
 | `GET` | `/api/v1/payroll-runs/payslips/{payslipId}` | Get details of a specific payslip |
+| `GET` | `/api/v1/payroll-runs/payslips/{payslipId}/pdf` | Download a generated payslip as a PDF |
 | `GET` | `/api/v1/payroll-runs/employees/{empId}/payslips` | Get all payslips issued to an employee |
 
 #### Example: Trigger Payroll Run (`POST /api/v1/payroll-runs`)
 
 ```json
 {
-  "periodStartDate": "2026-10-01",
-  "periodEndDate": "2026-10-31",
+  "period": "2026-10",
+  "startDate": "2026-10-01",
+  "endDate": "2026-10-31",
   "paymentDate": "2026-11-01"
 }
 ```
+
+Payroll runs and payslips are persisted in PostgreSQL. Only one payroll run can be created for each `YYYY-MM` period, and each payslip is unique per run and employee. To approve a draft, send `{"status":"APPROVED"}` to the status endpoint; to pay it, send `{"status":"PAID"}`. Other transitions are rejected.
+
+### Contractor Payments
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/v1/contractor-payments` | List contractor payments |
+| `POST` | `/api/v1/contractor-payments` | Create a contractor payment |
+| `GET` | `/api/v1/contractor-payments/{id}` | Get a contractor payment |
+| `PUT` | `/api/v1/contractor-payments/{id}` | Update a contractor payment |
+| `DELETE` | `/api/v1/contractor-payments/{id}` | Delete a contractor payment |
+
+Contractor payment requests accept `contractorName`, non-negative `amount`, `paymentDate`, optional `currency`, `description`, and `invoiceReference`. `paymentStatus` supports `PENDING`, `PAID`, and `FAILED`; `invoiceSyncStatus` supports `NOT_SYNCED`, `SYNCED`, and `FAILED`. Invoice synchronization is a manually recorded status only; no external invoice provider is connected. Contractors are not modeled as employees, so these records do not introduce an employee foreign key.
 
 ---
 

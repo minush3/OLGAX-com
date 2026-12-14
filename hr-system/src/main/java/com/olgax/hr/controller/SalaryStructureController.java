@@ -70,6 +70,19 @@ public class SalaryStructureController {
         return new ResponseEntity<>(added, HttpStatus.CREATED);
     }
 
+    @GetMapping("/{id}/deductions")
+    public ResponseEntity<List<DeductionResponseDto>> getDeductions(@PathVariable Long id) {
+        return ResponseEntity.ok(salaryStructureService.getDeductions(id));
+    }
+
+    @PutMapping("/{id}/deductions/{deductionId}")
+    public ResponseEntity<DeductionResponseDto> updateDeduction(
+            @PathVariable Long id,
+            @PathVariable Long deductionId,
+            @Valid @RequestBody DeductionRequestDto request) {
+        return ResponseEntity.ok(salaryStructureService.updateDeduction(id, deductionId, request));
+    }
+
     @DeleteMapping("/{id}/deductions/{deductionId}")
     public ResponseEntity<Void> removeDeduction(
             @PathVariable Long id,

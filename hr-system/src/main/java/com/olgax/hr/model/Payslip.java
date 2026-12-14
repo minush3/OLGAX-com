@@ -8,7 +8,9 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "payslips")
+@Table(name = "payslips", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_payslip_run_employee", columnNames = {"payroll_run_id", "employee_id"})
+})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -68,7 +70,7 @@ public class Payslip {
 
     @Column(nullable = false, length = 10)
     @Builder.Default
-    private String currency = "USD";
+    private String currency = "LKR";
 
     @Column(nullable = false)
     @Builder.Default
@@ -76,5 +78,5 @@ public class Payslip {
 
     @Column(length = 20)
     @Builder.Default
-    private String status = "GENERATED";
+    private String status = "DRAFT";
 }
