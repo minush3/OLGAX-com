@@ -6,6 +6,8 @@ import org.hibernate.annotations.Check;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.Instant;
+import java.util.UUID;
 
 @Entity
 @Table(name = "contractor_payments")
@@ -40,6 +42,26 @@ public class ContractorPayment {
     @Column(length = 100)
     private String invoiceReference;
 
+    @Column(length = 100)
+    private String contractorReference;
+
+    @Column(length = 150)
+    private String externalInvoiceReference;
+
+    @Column(nullable = false, updatable = false, columnDefinition = "timestamp with time zone default current_timestamp")
+    private Instant createdAt;
+
+    private Instant lastSynchronizedAt;
+
+    @Column(length = 1000)
+    private String lastSyncError;
+
+    @Column(length = 20)
+    private String invoiceSyncMode;
+
+    @Column(unique = true, length = 36)
+    private String synchronizationKey;
+
     @Enumerated(EnumType.STRING)
     @Column(length = 20)
     @Builder.Default
@@ -49,4 +71,14 @@ public class ContractorPayment {
     @Column(length = 20)
     @Builder.Default
     private InvoiceSyncStatus invoiceSyncStatus = InvoiceSyncStatus.NOT_SYNCED;
+
+    @PrePersist
+    void initializeIntegrationFields() {
+        if (createdAt == null) {
+            createdAt = Instant.now();
+        }
+        if (synchronizationKey == null) {
+            synchronizationKey = UUID.randomUUID().toString();
+        }
+    }
 }

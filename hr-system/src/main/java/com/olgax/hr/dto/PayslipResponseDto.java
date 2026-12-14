@@ -1,5 +1,6 @@
 package com.olgax.hr.dto;
 
+import com.olgax.hr.model.UnpaidLeaveDeductionStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -29,6 +30,8 @@ public class PayslipResponseDto {
     private BigDecimal grossPay;
     private BigDecimal taxAmount;
     private BigDecimal deductionsAmount;
+    private BigDecimal unpaidLeaveDeductionAmount;
+    private UnpaidLeaveDeductionStatus unpaidLeaveDeductionStatus;
     private BigDecimal totalDeductions;
     private BigDecimal netPay;
     private String currency;

@@ -9,13 +9,13 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-olgax_hr}
       POSTGRES_USER: ${POSTGRES_USER:-olgax_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-olgax_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-olgax_user} -d ${POSTGRES_DB:-olgax_hr}"]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -32,18 +32,27 @@ services:
       dockerfile: Dockerfile
     container_name: olgax-backend
     restart: unless-stopped
-    ports:
-      - "8080:8080"
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-olgax_hr}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-olgax_user}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-olgax_password}
-      SPRING_JPA_HIBERNATE_DDL_AUTO: update
-      SPRING_JPA_SHOW_SQL: "true"
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      SPRING_JPA_HIBERNATE_DDL_AUTO: ${SPRING_JPA_HIBERNATE_DDL_AUTO:-update}
+      SPRING_JPA_SHOW_SQL: ${SPRING_JPA_SHOW_SQL:-false}
+      OLGAX_INVOICE_MODE: ${OLGAX_INVOICE_MODE:-sandbox}
+      HR_ORGANIZATION_NAME: ${HR_ORGANIZATION_NAME:-OLGAX HR}
+      HR_ORGANIZATION_LOGO: ${HR_ORGANIZATION_LOGO:-}
       SERVER_PORT: 8080
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
     depends_on:
       postgres:
         condition: service_healthy
+    ports:
+      - "${BACKEND_BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-8080}:8080"
     networks:
       - olgax-network
 
@@ -54,18 +63,26 @@ services:
     build:
       context: ./hr-frontend
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: /api/v1
+        API_INTERNAL_URL: http://backend:8080
     container_name: olgax-frontend
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "${FRONTEND_BIND_ADDRESS:-0.0.0.0}:${FRONTEND_PORT:-3000}:3000"
     environment:
       NODE_ENV: production
       PORT: 3000
-      NEXT_PUBLIC_API_URL: http://localhost:8080
-      VITE_API_URL: http://localhost:8080
+      API_INTERNAL_URL: http://backend:8080
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy
     networks:
       - olgax-network
 

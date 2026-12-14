@@ -110,6 +110,9 @@ class PayrollServiceTest {
         assertEquals(new BigDecimal("270.00"), response.getTotalDeductions());
         assertEquals(new BigDecimal("3430.00"), response.getTotalNetPay());
         assertEquals(1, response.getPayslips().size());
+        assertEquals(UnpaidLeaveDeductionStatus.PENDING,
+                response.getPayslips().get(0).getUnpaidLeaveDeductionStatus());
+        assertNull(response.getPayslips().get(0).getUnpaidLeaveDeductionAmount());
 
         verify(payrollRunRepository, times(1)).save(any(PayrollRun.class));
     }

@@ -52,6 +52,34 @@ class PayrollCalculationServiceTest {
         assertEquals(new BigDecimal("3000.00"), result.getGrossPay());
         assertEquals(new BigDecimal("0.00"), result.getTotalDeductions());
         assertEquals(new BigDecimal("3000.00"), result.getNetPay());
+        assertEquals(UnpaidLeaveDeductionStatus.PENDING, result.getUnpaidLeaveDeductionStatus());
+        assertNull(result.getUnpaidLeaveDeductionAmount());
+    }
+
+    @Test
+    void calculateNetPayIncludesOnlyAnExplicitlyProvidedUnpaidLeaveAmount() {
+        PayrollCalculationResult result = calculationService.calculateNetPay(
+                new BigDecimal("5000.00"),
+                new BigDecimal("500.00"),
+                new BigDecimal("100.00"),
+                new BigDecimal("200.00"),
+                new BigDecimal("300.00"));
+
+        assertEquals(UnpaidLeaveDeductionStatus.APPLIED, result.getUnpaidLeaveDeductionStatus());
+        assertEquals(new BigDecimal("300.00"), result.getUnpaidLeaveDeductionAmount());
+        assertEquals(new BigDecimal("100.00"), result.getDeductionsAmount());
+        assertEquals(new BigDecimal("600.00"), result.getTotalDeductions());
+        assertEquals(new BigDecimal("4900.00"), result.getNetPay());
+    }
+
+    @Test
+    void calculateNetPayRejectsUnroundedUnpaidLeaveAmount() {
+        assertThrows(PayrollProcessingException.class, () -> calculationService.calculateNetPay(
+                new BigDecimal("5000.00"),
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                new BigDecimal("1.234")));
     }
 
     @Test

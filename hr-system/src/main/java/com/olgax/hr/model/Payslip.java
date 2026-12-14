@@ -61,6 +61,14 @@ public class Payslip {
     @Builder.Default
     private BigDecimal deductionsAmount = BigDecimal.ZERO;
 
+    @Column(precision = 12, scale = 2)
+    private BigDecimal unpaidLeaveDeductionAmount;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    @Builder.Default
+    private UnpaidLeaveDeductionStatus unpaidLeaveDeductionStatus = UnpaidLeaveDeductionStatus.PENDING;
+
     @Column(nullable = false, precision = 12, scale = 2)
     @Builder.Default
     private BigDecimal totalDeductions = BigDecimal.ZERO;

@@ -7,6 +7,7 @@ import com.olgax.hr.model.InvoiceSyncStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.Instant;
 
 @Value
 @Builder
@@ -18,6 +19,12 @@ public class ContractorPaymentResponseDto {
     String currency;
     String description;
     String invoiceReference;
+    String contractorReference;
+    String externalInvoiceReference;
+    Instant createdAt;
+    Instant lastSynchronizedAt;
+    String lastSyncError;
+    String invoiceSyncMode;
     ContractorPaymentStatus paymentStatus;
     InvoiceSyncStatus invoiceSyncStatus;
 }

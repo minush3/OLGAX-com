@@ -5,6 +5,7 @@ import com.olgax.hr.exception.PayrollProcessingException;
 import com.olgax.hr.model.Deduction;
 import com.olgax.hr.model.DeductionType;
 import com.olgax.hr.model.SalaryStructure;
+import com.olgax.hr.model.UnpaidLeaveDeductionStatus;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -41,6 +42,15 @@ public class PayrollCalculationService {
             BigDecimal allowances,
             BigDecimal otherDeductions,
             BigDecimal taxAmount) {
+        return calculateNetPay(basicSalary, allowances, otherDeductions, taxAmount, null);
+    }
+
+    public PayrollCalculationResult calculateNetPay(
+            BigDecimal basicSalary,
+            BigDecimal allowances,
+            BigDecimal otherDeductions,
+            BigDecimal taxAmount,
+            BigDecimal unpaidLeaveDeduction) {
 
         BigDecimal safeBasic = basicSalary != null 
                 ? basicSalary.setScale(SCALE, ROUNDING_MODE) 
@@ -56,6 +66,9 @@ public class PayrollCalculationService {
 
         BigDecimal safeTax = taxAmount != null 
                 ? taxAmount.setScale(SCALE, ROUNDING_MODE) 
+                : BigDecimal.ZERO.setScale(SCALE, ROUNDING_MODE);
+        BigDecimal safeUnpaidLeaveDeduction = unpaidLeaveDeduction != null
+                ? scaleConfirmedUnpaidLeaveDeduction(unpaidLeaveDeduction)
                 : BigDecimal.ZERO.setScale(SCALE, ROUNDING_MODE);
 
         if (safeBasic.compareTo(BigDecimal.ZERO) < 0) {
@@ -74,11 +87,17 @@ public class PayrollCalculationService {
             throw new PayrollProcessingException("Tax cannot be negative: " + safeTax);
         }
 
+        if (safeUnpaidLeaveDeduction.compareTo(BigDecimal.ZERO) < 0) {
+            throw new PayrollProcessingException("Unpaid-leave deduction cannot be negative");
+        }
+
         // 1. Gross Pay = Basic Salary + Allowances
         BigDecimal grossPay = safeBasic.add(safeAllowances).setScale(SCALE, ROUNDING_MODE);
 
         // 2. Total Deductions = Tax + Other Deductions
-        BigDecimal totalDeductions = safeTax.add(safeDeductions).setScale(SCALE, ROUNDING_MODE);
+        BigDecimal totalDeductions = safeTax.add(safeDeductions)
+                .add(safeUnpaidLeaveDeduction)
+                .setScale(SCALE, ROUNDING_MODE);
 
         // 3. Net Pay = Gross Pay - Total Deductions
         BigDecimal netPay = grossPay.subtract(totalDeductions).setScale(SCALE, ROUNDING_MODE);
@@ -89,6 +108,9 @@ public class PayrollCalculationService {
                 .grossPay(grossPay)
                 .taxAmount(safeTax)
                 .deductionsAmount(safeDeductions)
+                .unpaidLeaveDeductionAmount(unpaidLeaveDeduction == null ? null : safeUnpaidLeaveDeduction)
+                .unpaidLeaveDeductionStatus(unpaidLeaveDeduction == null
+                        ? UnpaidLeaveDeductionStatus.PENDING : UnpaidLeaveDeductionStatus.APPLIED)
                 .totalDeductions(totalDeductions)
                 .netPay(netPay)
                 .build();
@@ -102,6 +124,12 @@ public class PayrollCalculationService {
      * @return PayrollCalculationResult
      */
     public PayrollCalculationResult calculateForSalaryStructure(SalaryStructure structure) {
+        return calculateForSalaryStructure(structure, null);
+    }
+
+    public PayrollCalculationResult calculateForSalaryStructure(
+            SalaryStructure structure,
+            BigDecimal unpaidLeaveDeduction) {
         if (structure == null) {
             throw new PayrollProcessingException("Salary structure cannot be null");
         }
@@ -156,13 +184,22 @@ public class PayrollCalculationService {
             }
         }
 
-        return calculateNetPay(basicSalary, allowances, computedDeductions, computedTax);
+        return calculateNetPay(basicSalary, allowances, computedDeductions, computedTax, unpaidLeaveDeduction);
     }
 
     private void validateNonNegative(BigDecimal amount, String fieldName) {
         if (amount.compareTo(BigDecimal.ZERO) < 0) {
             throw new PayrollProcessingException(fieldName + " cannot be negative");
         }
+    }
+
+    private BigDecimal scaleConfirmedUnpaidLeaveDeduction(BigDecimal amount) {
+        BigDecimal normalized = amount.stripTrailingZeros();
+        if (normalized.scale() > SCALE) {
+            throw new PayrollProcessingException(
+                    "Unpaid-leave deduction must be rounded by the approved policy before payroll calculation");
+        }
+        return amount.setScale(SCALE, RoundingMode.UNNECESSARY);
     }
 
     private BigDecimal valueOrZero(BigDecimal amount) {

@@ -37,7 +37,6 @@ import {
   ContractorPaymentStatus,
   DeductionType,
   Employee,
-  InvoiceSyncStatus,
   PayrollRun,
   PayrollStatus,
   Payslip,
@@ -66,13 +65,13 @@ type SalaryForm = {
 };
 type ContractorForm = {
   contractorName: string;
+  contractorReference: string;
   amount: string;
   paymentDate: string;
   currency: string;
   description: string;
   invoiceReference: string;
   paymentStatus: ContractorPaymentStatus;
-  invoiceSyncStatus: InvoiceSyncStatus;
 };
 
 const EMPTY_PAYSLIPS: Payslip[] = [];
@@ -157,26 +156,26 @@ function salaryFormFromStructure(structure: SalaryStructure): SalaryForm {
 function emptyContractorForm(): ContractorForm {
   return {
     contractorName: "",
+    contractorReference: "",
     amount: "",
     paymentDate: localDate(new Date()),
     currency: "LKR",
     description: "",
     invoiceReference: "",
     paymentStatus: "PENDING",
-    invoiceSyncStatus: "NOT_SYNCED",
   };
 }
 
 function contractorFormFromPayment(payment: ContractorPayment): ContractorForm {
   return {
     contractorName: payment.contractorName,
+    contractorReference: payment.contractorReference || "",
     amount: String(payment.amount),
     paymentDate: payment.paymentDate,
     currency: payment.currency || "LKR",
     description: payment.description || "",
     invoiceReference: payment.invoiceReference || "",
     paymentStatus: payment.paymentStatus || "PENDING",
-    invoiceSyncStatus: payment.invoiceSyncStatus || "NOT_SYNCED",
   };
 }
 
@@ -216,9 +215,11 @@ function StatusBadge({ status }: { status: string | null | undefined }) {
     COMPLETED: "bg-emerald-50 text-emerald-700 ring-emerald-200",
     PENDING: "bg-amber-50 text-amber-700 ring-amber-200",
     FAILED: "bg-rose-50 text-rose-700 ring-rose-200",
+    SYNCING: "bg-blue-50 text-blue-700 ring-blue-200",
     ACTIVE: "bg-emerald-50 text-emerald-700 ring-emerald-200",
     INACTIVE: "bg-slate-100 text-slate-600 ring-slate-200",
     SYNCED: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+    SIMULATED: "bg-violet-50 text-violet-700 ring-violet-200",
     NOT_SYNCED: "bg-slate-100 text-slate-600 ring-slate-200",
     CANCELLED: "bg-slate-100 text-slate-600 ring-slate-200",
   };
@@ -377,6 +378,8 @@ export default function PayrollDashboard() {
   const [contractorErrors, setContractorErrors] = useState<Record<string, string>>({});
   const [contractorSearch, setContractorSearch] = useState("");
   const [contractorStatusFilter, setContractorStatusFilter] = useState<"ALL" | ContractorPaymentStatus>("ALL");
+  const [selectedContractorPayment, setSelectedContractorPayment] = useState<ContractorPayment | null>(null);
+  const [syncingPaymentId, setSyncingPaymentId] = useState<number | null>(null);
 
   const fetchData = useCallback(async () => {
     return Promise.all([
@@ -513,7 +516,9 @@ export default function PayrollDashboard() {
       .filter((payment) => {
         const matchesSearch = !query
           || payment.contractorName.toLowerCase().includes(query)
+          || (payment.contractorReference || "").toLowerCase().includes(query)
           || (payment.invoiceReference || "").toLowerCase().includes(query)
+          || (payment.externalInvoiceReference || "").toLowerCase().includes(query)
           || String(payment.id).includes(query);
         const matchesStatus = contractorStatusFilter === "ALL"
           || payment.paymentStatus === contractorStatusFilter;
@@ -755,8 +760,10 @@ export default function PayrollDashboard() {
       const anchor = document.createElement("a");
       anchor.href = url;
       anchor.download = `payslip-${payslip.id}.pdf`;
+      document.body.appendChild(anchor);
       anchor.click();
-      URL.revokeObjectURL(url);
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setNotice({ tone: "success", message: `Payslip ${payslip.id} downloaded.` });
     } catch (error) {
       showError(error);
@@ -794,13 +801,13 @@ export default function PayrollDashboard() {
 
     const payload = {
       contractorName: contractorForm.contractorName.trim(),
+      contractorReference: contractorForm.contractorReference.trim() || null,
       amount,
       paymentDate: contractorForm.paymentDate,
       currency: contractorForm.currency,
       description: contractorForm.description.trim() || null,
       invoiceReference: contractorForm.invoiceReference.trim() || null,
       paymentStatus: contractorForm.paymentStatus,
-      invoiceSyncStatus: contractorForm.invoiceSyncStatus,
     };
     setMutating(true);
     try {
@@ -834,6 +841,29 @@ export default function PayrollDashboard() {
       showError(error);
     } finally {
       setMutating(false);
+    }
+  }
+
+  async function synchronizeContractorPayment(payment: ContractorPayment) {
+    setSyncingPaymentId(payment.id);
+    try {
+      const saved = await apiRequest<ContractorPayment>(`/contractor-payments/${payment.id}/synchronize`, {
+        method: "POST",
+      });
+      setContractorPayments((items) => items.map((item) => item.id === saved.id ? saved : item));
+      setSelectedContractorPayment(saved);
+      setNotice({
+        tone: saved.invoiceSyncStatus === "SIMULATED" ? "info" : saved.invoiceSyncStatus === "SYNCED" ? "success" : "error",
+        message: saved.invoiceSyncStatus === "SIMULATED"
+          ? "Sandbox simulation recorded. No request was sent to Olgax Invoice."
+          : saved.invoiceSyncStatus === "SYNCED"
+            ? "Olgax Invoice confirmed synchronization."
+            : saved.lastSyncError || "Invoice synchronization failed.",
+      });
+    } catch (error) {
+      showError(error);
+    } finally {
+      setSyncingPaymentId(null);
     }
   }
 
@@ -886,6 +916,10 @@ export default function PayrollDashboard() {
         </header>
 
         {notice && <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />}
+        <div role="status" className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
+          <Info className="mt-0.5 size-4 shrink-0 text-amber-600" />
+          <p><strong>Unpaid-leave deduction is pending.</strong> The Leave API contract and HR-approved calculation policy are not available yet, so payroll currently excludes these deductions.</p>
+        </div>
         {loadError && (
           <div role="alert" className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-white p-4 text-sm text-rose-800 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2">
@@ -1298,16 +1332,16 @@ export default function PayrollDashboard() {
                 <SectionHeading
                   eyebrow="External workforce"
                   title="Contractor Payments"
-                  description="Maintain contractor payment records, invoice references, and manually recorded payment and invoice-sync states."
+                  description="Track contractor payments and explicitly simulate invoice synchronization in the local sandbox."
                   actions={
                     <Button onClick={openNewContractorPayment} className="rounded-xl bg-indigo-600 text-white hover:bg-indigo-700">
                       <Plus className="mr-2 size-4" />New payment
                     </Button>
                   }
                 />
-                <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
-                  <Info className="mt-0.5 size-4 shrink-0 text-amber-600" />
-                  <p>Invoice sync status is manually tracked. No external invoice provider or synchronization integration is configured.</p>
+                <div className="flex items-start gap-3 rounded-2xl border border-violet-200 bg-violet-50 p-4 text-sm leading-6 text-violet-900">
+                  <Info className="mt-0.5 size-4 shrink-0 text-violet-600" />
+                  <p>Olgax Invoice API details are not configured. “Simulate sync” uses a local sandbox adapter only; it does not contact Olgax Invoice or submit a real invoice/payment.</p>
                 </div>
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <div className="relative flex-1 sm:max-w-sm">
@@ -1330,6 +1364,7 @@ export default function PayrollDashboard() {
                         <TableRow>
                           <TableHead className="pl-5">Contractor</TableHead>
                           <TableHead>Invoice reference</TableHead>
+                          <TableHead>External invoice reference</TableHead>
                           <TableHead className="text-right">Payment amount</TableHead>
                           <TableHead>Payment date</TableHead>
                           <TableHead>Payment status</TableHead>
@@ -1342,21 +1377,31 @@ export default function PayrollDashboard() {
                           <TableRow key={payment.id}>
                             <TableCell className="pl-5">
                               <p className="font-semibold text-slate-800">{payment.contractorName}</p>
-                              <p className="text-xs text-slate-500">Payment #{payment.id}</p>
+                              <p className="text-xs text-slate-500">{payment.contractorReference || `Payment #${payment.id}`}</p>
                             </TableCell>
                             <TableCell className="text-slate-600">{payment.invoiceReference || "—"}</TableCell>
+                            <TableCell className="text-slate-600">{payment.externalInvoiceReference || "—"}</TableCell>
                             <TableCell className="text-right font-semibold tabular-nums">{formatMoney(payment.amount, payment.currency)}</TableCell>
                             <TableCell className="text-slate-600">{payment.paymentDate}</TableCell>
                             <TableCell><StatusBadge status={payment.paymentStatus} /></TableCell>
                             <TableCell><StatusBadge status={payment.invoiceSyncStatus} /></TableCell>
                             <TableCell className="pr-5 text-right">
                               <div className="inline-flex gap-1">
-                                <Button variant="outline" size="sm" onClick={() => openEditContractorPayment(payment)} className="rounded-lg">
+                                <Button variant="ghost" size="sm" onClick={() => setSelectedContractorPayment(payment)} className="rounded-lg">
+                                  View
+                                </Button>
+                                {payment.invoiceSyncStatus === "NOT_SYNCED" && (
+                                  <Button variant="outline" size="sm" disabled={syncingPaymentId === payment.id} onClick={() => void synchronizeContractorPayment(payment)} className="rounded-lg">
+                                    {syncingPaymentId === payment.id ? <LoaderCircle className="mr-1.5 size-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 size-3.5" />}
+                                    Simulate sync
+                                  </Button>
+                                )}
+                                {payment.invoiceSyncStatus === "NOT_SYNCED" && <Button variant="outline" size="sm" onClick={() => openEditContractorPayment(payment)} className="rounded-lg">
                                   <Pencil className="mr-1.5 size-3.5" />Edit
-                                </Button>
-                                <Button variant="ghost" size="icon-sm" disabled={mutating} aria-label={`Delete payment ${payment.id}`} onClick={() => void deleteContractorPayment(payment)} className="text-slate-500 hover:text-rose-600">
+                                </Button>}
+                                {payment.invoiceSyncStatus === "NOT_SYNCED" && <Button variant="ghost" size="icon-sm" disabled={mutating} aria-label={`Delete payment ${payment.id}`} onClick={() => void deleteContractorPayment(payment)} className="text-slate-500 hover:text-rose-600">
                                   <Trash2 className="size-4" />
-                                </Button>
+                                </Button>}
                               </div>
                             </TableCell>
                           </TableRow>
@@ -1597,11 +1642,14 @@ export default function PayrollDashboard() {
                   ["Gross pay", selectedPayslip.grossPay],
                   ["Tax", selectedPayslip.taxAmount],
                   ["Other deductions", selectedPayslip.deductionsAmount],
+                  ["Unpaid-leave deduction", selectedPayslip.unpaidLeaveDeductionStatus === "APPLIED"
+                    ? formatMoney(selectedPayslip.unpaidLeaveDeductionAmount ?? 0, selectedPayslip.currency)
+                    : "Pending API and policy confirmation"],
                   ["Total deductions", selectedPayslip.totalDeductions],
                   ["Net salary", selectedPayslip.netPay],
                 ].map(([label, amount]) => (
                   <div key={label} className={`flex justify-between gap-3 py-3 text-sm ${label === "Net salary" ? "font-bold text-emerald-700" : "text-slate-600"}`}>
-                    <span>{label}</span><span>{formatMoney(Number(amount), selectedPayslip.currency)}</span>
+                    <span>{label}</span><span>{label === "Unpaid-leave deduction" ? amount : formatMoney(Number(amount), selectedPayslip.currency)}</span>
                   </div>
                 ))}
               </div>
@@ -1617,15 +1665,52 @@ export default function PayrollDashboard() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={selectedContractorPayment != null} onOpenChange={(open) => { if (!open) setSelectedContractorPayment(null); }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl bg-white sm:max-w-xl">
+          {selectedContractorPayment && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="text-xl font-bold text-slate-900">Contractor payment #{selectedContractorPayment.id}</DialogTitle>
+                <DialogDescription>Payment status and Olgax Invoice synchronization details.</DialogDescription>
+              </DialogHeader>
+              <dl className="grid gap-4 sm:grid-cols-2">
+                <div><dt className="text-xs font-medium text-slate-500">Contractor</dt><dd className="mt-1 text-sm font-semibold text-slate-800">{selectedContractorPayment.contractorName}</dd></div>
+                <div><dt className="text-xs font-medium text-slate-500">Contractor reference</dt><dd className="mt-1 text-sm text-slate-800">{selectedContractorPayment.contractorReference || "—"}</dd></div>
+                <div><dt className="text-xs font-medium text-slate-500">Invoice reference</dt><dd className="mt-1 text-sm text-slate-800">{selectedContractorPayment.invoiceReference || "—"}</dd></div>
+                <div><dt className="text-xs font-medium text-slate-500">External invoice reference</dt><dd className="mt-1 text-sm text-slate-800">{selectedContractorPayment.externalInvoiceReference || "None returned"}</dd></div>
+                <div><dt className="text-xs font-medium text-slate-500">Amount</dt><dd className="mt-1 text-sm font-semibold text-slate-800">{formatMoney(selectedContractorPayment.amount, selectedContractorPayment.currency)}</dd></div>
+                <div><dt className="text-xs font-medium text-slate-500">Payment status</dt><dd className="mt-1"><StatusBadge status={selectedContractorPayment.paymentStatus} /></dd></div>
+                <div><dt className="text-xs font-medium text-slate-500">Synchronization status</dt><dd className="mt-1"><StatusBadge status={selectedContractorPayment.invoiceSyncStatus} />{selectedContractorPayment.invoiceSyncMode && <span className="ml-2 text-xs text-slate-500">{selectedContractorPayment.invoiceSyncMode}</span>}</dd></div>
+                <div><dt className="text-xs font-medium text-slate-500">Last synchronization attempt</dt><dd className="mt-1 text-sm text-slate-800">{selectedContractorPayment.lastSynchronizedAt ? new Date(selectedContractorPayment.lastSynchronizedAt).toLocaleString() : "Not attempted"}</dd></div>
+                <div><dt className="text-xs font-medium text-slate-500">Created</dt><dd className="mt-1 text-sm text-slate-800">{selectedContractorPayment.createdAt ? new Date(selectedContractorPayment.createdAt).toLocaleString() : "—"}</dd></div>
+                <div className="sm:col-span-2"><dt className="text-xs font-medium text-slate-500">Description</dt><dd className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{selectedContractorPayment.description || "—"}</dd></div>
+                {selectedContractorPayment.lastSyncError && <div className="sm:col-span-2"><dt className="text-xs font-medium text-rose-600">Synchronization error</dt><dd className="mt-1 text-sm text-rose-700">{selectedContractorPayment.lastSyncError}</dd></div>}
+              </dl>
+              {selectedContractorPayment.invoiceSyncStatus === "NOT_SYNCED" && (
+                <div className="flex justify-end border-t border-slate-100 pt-4">
+                  <Button onClick={() => void synchronizeContractorPayment(selectedContractorPayment)} disabled={syncingPaymentId === selectedContractorPayment.id} className="rounded-xl bg-indigo-600 text-white hover:bg-indigo-700">
+                    {syncingPaymentId === selectedContractorPayment.id ? <LoaderCircle className="mr-2 size-4 animate-spin" /> : <RefreshCw className="mr-2 size-4" />}
+                    Simulate sandbox sync
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={contractorDialogOpen} onOpenChange={setContractorDialogOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl bg-white sm:max-w-xl">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold text-slate-900">{editingContractorId == null ? "Create contractor payment" : "Edit contractor payment"}</DialogTitle>
-            <DialogDescription>Record payment and invoice tracking details. Sync state is not connected to an external provider.</DialogDescription>
+            <DialogDescription>Record payment and invoice tracking details. Payment status is maintained separately from invoice synchronization.</DialogDescription>
           </DialogHeader>
           <form onSubmit={(event) => void submitContractorPayment(event)} className="space-y-4">
             <Field label="Contractor name *" error={contractorErrors.contractorName}>
               <Input value={contractorForm.contractorName} onChange={(event) => setContractorForm({ ...contractorForm, contractorName: event.target.value })} maxLength={150} className={INPUT_CLASS} />
+            </Field>
+            <Field label="Contractor ID/reference">
+              <Input value={contractorForm.contractorReference} onChange={(event) => setContractorForm({ ...contractorForm, contractorReference: event.target.value })} maxLength={100} className={INPUT_CLASS} />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Invoice reference" error={contractorErrors.invoiceReference}>
@@ -1643,11 +1728,6 @@ export default function PayrollDashboard() {
               <Field label="Payment status">
                 <select value={contractorForm.paymentStatus} onChange={(event) => setContractorForm({ ...contractorForm, paymentStatus: event.target.value as ContractorPaymentStatus })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
                   <option value="PENDING">Pending</option><option value="PAID">Paid</option><option value="FAILED">Failed</option>
-                </select>
-              </Field>
-              <Field label="Invoice sync status" hint="Manual record only; no provider is connected.">
-                <select value={contractorForm.invoiceSyncStatus} onChange={(event) => setContractorForm({ ...contractorForm, invoiceSyncStatus: event.target.value as InvoiceSyncStatus })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
-                  <option value="NOT_SYNCED">Not synced</option><option value="SYNCED">Synced</option><option value="FAILED">Failed</option>
                 </select>
               </Field>
             </div>

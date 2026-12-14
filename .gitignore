@@ -25,4 +25,5 @@ yarn-error.log*
 
 # Docker volumes and local data
 postgres_data/
+backups/
 *.pid

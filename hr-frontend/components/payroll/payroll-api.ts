@@ -1,7 +1,8 @@
 export type PayrollStatus = "DRAFT" | "APPROVED" | "PAID" | "COMPLETED" | "CANCELLED";
 export type DeductionType = "FIXED" | "PERCENTAGE";
 export type ContractorPaymentStatus = "PENDING" | "PAID" | "FAILED";
-export type InvoiceSyncStatus = "NOT_SYNCED" | "SYNCED" | "FAILED";
+export type InvoiceSyncStatus = "NOT_SYNCED" | "SYNCING" | "SYNCED" | "SIMULATED" | "FAILED";
+export type UnpaidLeaveDeductionStatus = "PENDING" | "APPLIED";
 
 export interface Employee {
   id: number;
@@ -56,6 +57,8 @@ export interface Payslip {
   grossPay: number;
   taxAmount: number;
   deductionsAmount: number;
+  unpaidLeaveDeductionAmount?: number | null;
+  unpaidLeaveDeductionStatus?: UnpaidLeaveDeductionStatus | null;
   totalDeductions: number;
   netPay: number;
   currency: string;
@@ -90,6 +93,12 @@ export interface ContractorPayment {
   currency: string;
   description?: string | null;
   invoiceReference?: string | null;
+  contractorReference?: string | null;
+  externalInvoiceReference?: string | null;
+  createdAt?: string | null;
+  lastSynchronizedAt?: string | null;
+  lastSyncError?: string | null;
+  invoiceSyncMode?: string | null;
   paymentStatus?: ContractorPaymentStatus | null;
   invoiceSyncStatus?: InvoiceSyncStatus | null;
 }
@@ -157,5 +166,12 @@ export async function apiDownload(path: string): Promise<Blob> {
     await readJsonResponse<unknown>(response);
     throw new Error(`Download failed with status ${response.status}`);
   }
-  return response.blob();
+  if (!response.headers.get("Content-Type")?.toLowerCase().includes("application/pdf")) {
+    throw new Error("The backend did not return a PDF payslip.");
+  }
+  const blob = await response.blob();
+  if (blob.size === 0) {
+    throw new Error("The backend returned an empty PDF payslip.");
+  }
+  return blob;
 }

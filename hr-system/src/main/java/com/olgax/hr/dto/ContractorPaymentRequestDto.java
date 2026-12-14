@@ -7,7 +7,6 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 import com.olgax.hr.model.ContractorPaymentStatus;
-import com.olgax.hr.model.InvoiceSyncStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -36,7 +35,8 @@ public class ContractorPaymentRequestDto {
     @Size(max = 100, message = "Invoice reference must not exceed 100 characters")
     private String invoiceReference;
 
-    private ContractorPaymentStatus paymentStatus = ContractorPaymentStatus.PENDING;
+    @Size(max = 100, message = "Contractor reference must not exceed 100 characters")
+    private String contractorReference;
 
-    private InvoiceSyncStatus invoiceSyncStatus = InvoiceSyncStatus.NOT_SYNCED;
+    private ContractorPaymentStatus paymentStatus = ContractorPaymentStatus.PENDING;
 }

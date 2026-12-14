@@ -37,6 +37,11 @@ public class ContractorPaymentController {
         return contractorPaymentService.findById(id);
     }
 
+    @PostMapping("/{id}/synchronize")
+    public ContractorPaymentResponseDto synchronize(@PathVariable Long id) {
+        return contractorPaymentService.synchronize(id);
+    }
+
     @PutMapping("/{id}")
     public ContractorPaymentResponseDto update(
             @PathVariable Long id, @Valid @RequestBody ContractorPaymentRequestDto request) {

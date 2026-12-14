@@ -112,8 +112,8 @@ public class SalaryStructureService {
             salaryStructure.setEmployee(newEmployee);
         }
 
-        // Handle active flag changes
-        if (Boolean.TRUE.equals(request.getActive()) && !salaryStructure.isActive()) {
+        // Keep only one active structure when enabling or moving a structure to another employee.
+        if (Boolean.TRUE.equals(request.getActive())) {
             salaryStructureRepository.findByEmployeeIdAndActiveTrue(request.getEmployeeId())
                     .filter(existing -> !existing.getId().equals(id))
                     .ifPresent(existing -> {

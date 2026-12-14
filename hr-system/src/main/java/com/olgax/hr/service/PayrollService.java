@@ -120,6 +120,9 @@ public class PayrollService {
                     .grossPay(calc.getGrossPay())
                     .taxAmount(calc.getTaxAmount())
                     .deductionsAmount(calc.getDeductionsAmount())
+                    .unpaidLeaveDeductionAmount(calc.getUnpaidLeaveDeductionAmount())
+                    .unpaidLeaveDeductionStatus(calc.getUnpaidLeaveDeductionStatus() == null
+                            ? UnpaidLeaveDeductionStatus.PENDING : calc.getUnpaidLeaveDeductionStatus())
                     .totalDeductions(calc.getTotalDeductions())
                     .netPay(calc.getNetPay())
                     .currency(structure.getCurrency())
@@ -276,6 +279,9 @@ public class PayrollService {
                 .grossPay(payslip.getGrossPay())
                 .taxAmount(payslip.getTaxAmount())
                 .deductionsAmount(payslip.getDeductionsAmount())
+                .unpaidLeaveDeductionAmount(payslip.getUnpaidLeaveDeductionAmount())
+                .unpaidLeaveDeductionStatus(payslip.getUnpaidLeaveDeductionStatus() == null
+                        ? UnpaidLeaveDeductionStatus.PENDING : payslip.getUnpaidLeaveDeductionStatus())
                 .totalDeductions(payslip.getTotalDeductions())
                 .netPay(payslip.getNetPay())
                 .currency(payslip.getCurrency())

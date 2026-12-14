@@ -1,5 +1,6 @@
 package com.olgax.hr.exception;
 
+import com.olgax.hr.integration.leave.UnpaidLeaveProviderException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -45,6 +46,22 @@ public class GlobalExceptionHandler {
                 .build();
 
         return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+    }
+
+    @ExceptionHandler(UnpaidLeaveProviderException.class)
+    public ResponseEntity<ErrorResponse> handleUnpaidLeaveProviderException(
+            UnpaidLeaveProviderException ex, HttpServletRequest request) {
+        HttpStatus status = ex.getCategory() == UnpaidLeaveProviderException.Category.INVALID_RESPONSE
+                ? HttpStatus.BAD_GATEWAY
+                : HttpStatus.SERVICE_UNAVAILABLE;
+        ErrorResponse errorResponse = ErrorResponse.builder()
+                .timestamp(LocalDateTime.now())
+                .status(status.value())
+                .error(ex.getCategory().name())
+                .message(ex.getMessage())
+                .path(request.getRequestURI())
+                .build();
+        return new ResponseEntity<>(errorResponse, status);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
