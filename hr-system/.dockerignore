@@ -4,8 +4,12 @@ build/
 .git/
 .gitignore
 .gitattributes
+.env
+.env.*
 .idea/
 *.iml
 .vscode/
 bin/
 out/
+*.log
+coverage/

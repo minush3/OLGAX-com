@@ -8,7 +8,9 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "payslips")
+@Table(name = "payslips", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_payslip_run_employee", columnNames = {"payroll_run_id", "employee_id"})
+})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -59,6 +61,14 @@ public class Payslip {
     @Builder.Default
     private BigDecimal deductionsAmount = BigDecimal.ZERO;
 
+    @Column(precision = 12, scale = 2)
+    private BigDecimal unpaidLeaveDeductionAmount;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    @Builder.Default
+    private UnpaidLeaveDeductionStatus unpaidLeaveDeductionStatus = UnpaidLeaveDeductionStatus.PENDING;
+
     @Column(nullable = false, precision = 12, scale = 2)
     @Builder.Default
     private BigDecimal totalDeductions = BigDecimal.ZERO;
@@ -68,7 +78,7 @@ public class Payslip {
 
     @Column(nullable = false, length = 10)
     @Builder.Default
-    private String currency = "USD";
+    private String currency = "LKR";
 
     @Column(nullable = false)
     @Builder.Default
@@ -76,5 +86,5 @@ public class Payslip {
 
     @Column(length = 20)
     @Builder.Default
-    private String status = "GENERATED";
+    private String status = "DRAFT";
 }

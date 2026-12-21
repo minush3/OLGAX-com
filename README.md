@@ -30,6 +30,7 @@ A modern, full-stack enterprise Human Resource and Payroll Management System. **
   - [Departments & Positions](#departments--positions)
   - [Salary Structures & Deductions](#salary-structures--deductions)
   - [Payroll Runs & Payslips](#payroll-runs--payslips)
+  - [Contractor Payments](#contractor-payments)
 - [Running Automated Tests](#-running-automated-tests)
 - [Troubleshooting & FAQs](#-troubleshooting--faqs)
 - [License](#-license)
@@ -50,8 +51,9 @@ A modern, full-stack enterprise Human Resource and Payroll Management System. **
 - **⚡ Automated Payroll Engine**:
   - Period-based payroll run triggers (`startDate`, `endDate`, `paymentDate`).
   - Automated calculation of gross pay, itemized deductions, and net salary.
-  - Lifecycle state tracking (`DRAFT`, `PROCESSING`, `COMPLETED`, `FAILED`).
+  - Lifecycle state tracking (`DRAFT` → `APPROVED` → `PAID`).
   - Detailed payslip generation accessible per employee or payroll run.
+  - Configurable deductions only: the v0.1 engine does not apply country-specific or automatic tax rules.
 - **📊 Interactive Frontend Dashboards**:
   - Responsive web interface built with **Next.js 16**, **React 19**, and **Tailwind CSS v4**.
   - Real-time search, interactive dialogs, and comprehensive payroll management dashboard (`/payroll`).
@@ -149,10 +151,12 @@ cp .env.example .env
 Copy-Item .env.example .env
 ```
 
+Edit `.env` and replace `REPLACE_WITH_A_LONG_RANDOM_PASSWORD` before starting. Never commit `.env`.
+
 ### 3. Launch Containers
 
 ```bash
-docker compose up --build
+docker compose up -d --build
 ```
 
 Compose will automatically:
@@ -164,7 +168,7 @@ Compose will automatically:
 
 - **Web Frontend**: [http://localhost:3000](http://localhost:3000)
 - **Backend API**: [http://localhost:8080](http://localhost:8080)
-- **PostgreSQL**: `localhost:5432` (User: `olgax_user`, DB: `olgax_hr`)
+- **PostgreSQL**: `localhost:5433` (bound to loopback; credentials are in `.env`)
 
 To stop the containers:
 
@@ -172,11 +176,7 @@ To stop the containers:
 docker compose down
 ```
 
-To remove all stored database data:
-
-```bash
-docker compose down -v
-```
+The named PostgreSQL volume `olgax_postgres_data` is preserved by `docker compose down`. Avoid `docker compose down -v` unless you explicitly intend to delete the database. See [DEPLOYMENT.md](./DEPLOYMENT.md) for operations and backup instructions.
 
 ---
 
@@ -198,7 +198,7 @@ Ensure PostgreSQL is running and create the application database:
 
 ```sql
 CREATE DATABASE olgax_hr;
-CREATE USER olgax_user WITH ENCRYPTED PASSWORD 'olgax_password';
+CREATE USER olgax_user WITH ENCRYPTED PASSWORD '<set-a-strong-password>';
 GRANT ALL PRIVILEGES ON DATABASE olgax_hr TO olgax_user;
 ```
 
@@ -218,7 +218,7 @@ cd hr-system
   ```bash
   SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/olgax_hr \
   SPRING_DATASOURCE_USERNAME=olgax_user \
-  SPRING_DATASOURCE_PASSWORD=olgax_password \
+  SPRING_DATASOURCE_PASSWORD='<your-database-password>' \
   ./gradlew bootRun
   ```
 
@@ -226,7 +226,7 @@ cd hr-system
   ```powershell
   $env:SPRING_DATASOURCE_URL="jdbc:postgresql://localhost:5432/olgax_hr"
   $env:SPRING_DATASOURCE_USERNAME="olgax_user"
-  $env:SPRING_DATASOURCE_PASSWORD="olgax_password"
+  $env:SPRING_DATASOURCE_PASSWORD="REPLACE_WITH_YOUR_DATABASE_PASSWORD"
   .\gradlew.bat bootRun
   ```
 
@@ -266,11 +266,18 @@ The project uses standard environment variables. You can configure them in `.env
 | :--- | :--- | :--- |
 | `POSTGRES_DB` | PostgreSQL database name | `olgax_hr` |
 | `POSTGRES_USER` | PostgreSQL superuser / application user | `olgax_user` |
-| `POSTGRES_PASSWORD` | PostgreSQL user password | `olgax_password` |
-| `POSTGRES_PORT` | Host exposed port for PostgreSQL | `5432` |
+| `POSTGRES_PASSWORD` | PostgreSQL user password | Required; no default |
+| `POSTGRES_PORT` | Host exposed port for PostgreSQL | `5433` |
 | `BACKEND_PORT` | Host exposed port for Spring Boot API | `8080` |
 | `FRONTEND_PORT` | Host exposed port for Next.js Web UI | `3000` |
-| `NEXT_PUBLIC_API_URL` | Backend API base URL accessible by frontend | `http://localhost:8080` |
+| `BACKEND_BIND_ADDRESS` | Host address for the API port binding | `127.0.0.1` |
+| `FRONTEND_BIND_ADDRESS` | Host address for the frontend port binding | `0.0.0.0` |
+| `SPRING_JPA_HIBERNATE_DDL_AUTO` | Hibernate schema mode | `update` |
+| `SPRING_JPA_SHOW_SQL` | Log SQL statements | `false` |
+| `HR_ORGANIZATION_NAME` | Payslip organization heading | `OLGAX HR` |
+| `HR_ORGANIZATION_LOGO` | Optional Spring resource location for a logo | Empty |
+
+In Docker, the browser calls the same-origin `/api/v1` path and Next.js rewrites it to `http://backend:8080` on the Compose network. Do not set browser API requests to the Docker-only hostname `backend`.
 
 ---
 
@@ -322,6 +329,8 @@ All backend endpoints are prefixed with `/api/v1`.
 | `PUT` | `/api/v1/salary-structures/{id}` | Update salary structure details |
 | `DELETE` | `/api/v1/salary-structures/{id}` | Delete a salary structure |
 | `POST` | `/api/v1/salary-structures/{id}/deductions` | Add deduction rule (fixed or %) |
+| `GET` | `/api/v1/salary-structures/{id}/deductions` | List deduction rules |
+| `PUT` | `/api/v1/salary-structures/{id}/deductions/{dedId}` | Update a deduction rule |
 | `DELETE` | `/api/v1/salary-structures/{id}/deductions/{dedId}` | Remove deduction rule |
 
 #### Example: Create Salary Structure (`POST /api/v1/salary-structures`)
@@ -329,13 +338,29 @@ All backend endpoints are prefixed with `/api/v1`.
 ```json
 {
   "employeeId": 1,
-  "baseSalary": 5000.00,
-  "allowances": 500.00,
-  "bonus": 250.00,
-  "effectiveFrom": "2026-01-01",
-  "active": true
+  "basicSalary": 5000.00,
+  "housingAllowance": 500.00,
+  "transportAllowance": 100.00,
+  "otherAllowances": 250.00,
+  "currency": "LKR",
+  "effectiveDate": "2026-01-01",
+  "active": true,
+  "deductions": [
+    { "name": "Health Insurance", "type": "FIXED", "amount": 75.00 },
+    { "name": "Income Tax", "type": "PERCENTAGE", "percentage": 5.00 }
+  ]
 }
 ```
+
+For v0.1, percentages are calculated against basic salary. Tax is not legally calculated: configure it as a deduction (use a deduction name containing `tax` to classify it as tax in the payslip). Gross pay is basic salary plus all allowances; net pay subtracts all configured deductions, including tax. No implicit tax is applied.
+
+#### Unpaid Leave (Pending Dependency)
+
+The Leave & Attendance module is being developed separately. This repository contains no Leave entities or API, so Payroll does not create a duplicate leave model or call an assumed endpoint. The provider interface accepts approved unpaid leave periods normalized by a future adapter, including a stable source reference for duplicate detection. No provider or deduction-policy implementation is registered today.
+
+Unpaid-leave deductions are **not currently applied**. The payroll calculation supports an explicitly supplied deduction amount, but it does not calculate one; the UI and payslip mark the amount as pending until both the Leave API contract and HR-approved policy are available. The integration boundary throws explicit errors for missing providers, unavailable services, timeouts, invalid responses, and unconfigured policy rather than silently treating them as zero. Existing payroll runs remain available and visibly mark the deduction as pending.
+
+Required from the Leave module team: API specification and service URL, authentication scheme (credentials provided through environment configuration), approved/unpaid status and type identifiers, stable leave record reference, employee ID mapping, leave-period and quantity/unit fields, pagination/filtering, and failure/timeout behavior. Required from the HR policy owner: salary basis, divisor, period-overlap and partial-day rules, and rounding policy. The existing unique payroll-period constraint prevents a second payroll run for the same period; cross-period leave deduplication requires the confirmed leave reference and overlap policy before it can be safely implemented.
 
 ---
 
@@ -346,19 +371,41 @@ All backend endpoints are prefixed with `/api/v1`.
 | `POST` | `/api/v1/payroll-runs` | Trigger a new payroll run for a pay period |
 | `GET` | `/api/v1/payroll-runs` | Get all payroll runs history |
 | `GET` | `/api/v1/payroll-runs/{id}` | Get summary of a specific payroll run |
+| `PATCH` | `/api/v1/payroll-runs/{id}/status` | Move a run from `DRAFT` to `APPROVED`, then `PAID` |
 | `GET` | `/api/v1/payroll-runs/{id}/payslips` | List all generated payslips for a payroll run |
 | `GET` | `/api/v1/payroll-runs/payslips/{payslipId}` | Get details of a specific payslip |
+| `GET` | `/api/v1/payroll-runs/payslips/{payslipId}/pdf` | Download a generated payslip as a PDF |
 | `GET` | `/api/v1/payroll-runs/employees/{empId}/payslips` | Get all payslips issued to an employee |
 
 #### Example: Trigger Payroll Run (`POST /api/v1/payroll-runs`)
 
 ```json
 {
-  "periodStartDate": "2026-10-01",
-  "periodEndDate": "2026-10-31",
+  "period": "2026-10",
+  "startDate": "2026-10-01",
+  "endDate": "2026-10-31",
   "paymentDate": "2026-11-01"
 }
 ```
+
+Payroll runs and payslips are persisted in PostgreSQL. Only one payroll run can be created for each `YYYY-MM` period, and each payslip is unique per run and employee. To approve a draft, send `{"status":"APPROVED"}` to the status endpoint; to pay it, send `{"status":"PAID"}`. Other transitions are rejected.
+
+The payslip PDF endpoint renders the persisted payslip, employee, and payroll-run fields and returns `application/pdf`; an unknown payslip ID returns `404`. The organization name defaults to `OLGAX HR` and can be set with `HR_ORGANIZATION_NAME`. No logo asset is present in this repository; an optional Spring resource location (for example `classpath:/brand/logo.png` or `file:/path/to/logo.png`) can be configured with `HR_ORGANIZATION_LOGO`.
+
+### Contractor Payments
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/v1/contractor-payments` | List contractor payments |
+| `POST` | `/api/v1/contractor-payments` | Create a contractor payment |
+| `GET` | `/api/v1/contractor-payments/{id}` | Get a contractor payment |
+| `PUT` | `/api/v1/contractor-payments/{id}` | Update a contractor payment |
+| `DELETE` | `/api/v1/contractor-payments/{id}` | Delete a contractor payment |
+| `POST` | `/api/v1/contractor-payments/{id}/synchronize` | Run one invoice synchronization attempt |
+
+Contractor payment requests accept `contractorName`, optional `contractorReference`, non-negative `amount`, `paymentDate`, optional `currency`, `description`, and `invoiceReference`. `paymentStatus` supports `PENDING`, `PAID`, and `FAILED` and is maintained separately from invoice synchronization. The response includes `externalInvoiceReference`, `createdAt`, `lastSynchronizedAt`, `lastSyncError`, `invoiceSyncMode`, and `invoiceSyncStatus`.
+
+No Olgax Invoice API specification, URL, authentication method, or sandbox credentials are present in this project. The default `sandbox` adapter is deliberately local-only: calling the synchronization endpoint records `SIMULATED`, does not create an external invoice, does not change payment status, and never contacts Olgax Invoice. The API returns no external invoice reference for this simulation. A synchronization attempt is only run once per payment; failed attempts are retained rather than automatically retried, avoiding accidental duplicate submissions when an external outcome is uncertain. After an attempt, payment records cannot be edited or deleted. To enable a real integration, replace/add an `OlgaxInvoiceAdapter` implementation after obtaining the official API contract and configure its verified timeout, authentication, request/response mappings, and idempotency behavior. `SYNCED` must only be returned after the provider confirms success. Contractors are not modeled as employees, so these records do not introduce an employee foreign key.
 
 ---
 
@@ -394,7 +441,7 @@ npm run lint
 ## ❓ Troubleshooting & FAQs
 
 ### 1. `docker compose` fails with database connection refused
-- Ensure port `5432` is not already occupied by another local PostgreSQL instance.
+- Ensure the host port `5433` is available for PostgreSQL (the container listens on `5432` internally).
 - Check container logs with `docker compose logs -f postgres`.
 - The backend container uses `depends_on` with `service_healthy` to wait for PostgreSQL before starting up.
 

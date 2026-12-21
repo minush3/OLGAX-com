@@ -22,7 +22,8 @@ COPY src ./src
 # Build production executable JAR (skipping unit tests during Docker image build)
 # And copy the non-plain runnable jar as app.jar
 RUN ./gradlew bootJar --no-daemon -x test && \
-    cp $(find build/libs -name "*.jar" ! -name "*-plain.jar" | head -n 1) /app/app.jar
+    JAR_PATH="$(find build/libs -maxdepth 1 -type f -name "*.jar" ! -name "*-plain.jar" -print -quit)" && \
+    test -n "$JAR_PATH" && cp "$JAR_PATH" /app/app.jar
 
 # ------------------------------------------------------------------------------
 # Stage 2: Lightweight runtime stage with OpenJDK 21 JRE
@@ -31,8 +32,9 @@ FROM eclipse-temurin:21-jre-jammy AS runner
 WORKDIR /app
 
 # Security best practice: Run as a non-privileged user
-RUN groupadd -r spring && useradd -r -g spring spring
-USER spring:spring
+RUN groupadd --system --gid 10001 spring && \
+    useradd --system --uid 10001 --gid spring --home-dir /app spring
+USER 10001:10001
 
 # Copy built JAR from builder stage
 COPY --from=builder --chown=spring:spring /app/app.jar /app/app.jar
