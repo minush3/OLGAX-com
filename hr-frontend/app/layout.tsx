@@ -45,6 +45,12 @@ export default function RootLayout({
               >
                 Payroll
               </Link>
+              <Link
+                href="/performance"
+                className="flex items-center px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 hover:text-white transition-colors"
+              >
+                Performance
+              </Link>
             </nav>
           </div>
 
