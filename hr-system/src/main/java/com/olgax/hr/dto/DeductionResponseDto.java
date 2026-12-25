@@ -18,5 +18,6 @@ public class DeductionResponseDto {
     private DeductionType type;
     private BigDecimal amount;
     private BigDecimal percentage;
+    private boolean tax;
     private String description;
 }

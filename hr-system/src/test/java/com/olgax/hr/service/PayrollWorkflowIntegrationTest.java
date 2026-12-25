@@ -33,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -65,6 +66,107 @@ class PayrollWorkflowIntegrationTest {
     @Autowired
     private PayslipRepository payslipRepository;
 
+    @Test
+    void rejectsMissingPayrollFieldsWithControllerValidation() throws Exception {
+        mockMvc.perform(post("/api/v1/payroll-runs")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "period": "",
+                                  "startDate": null,
+                                  "endDate": null
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.period").exists())
+                .andExpect(jsonPath("$.validationErrors.startDate").exists())
+                .andExpect(jsonPath("$.validationErrors.endDate").exists());
+    }
+
+    @Test
+    void rejectsMalformedPayrollPeriodWithControllerValidation() throws Exception {
+        mockMvc.perform(post("/api/v1/payroll-runs")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "period": "2026-13",
+                                  "startDate": "2026-10-01",
+                                  "endDate": "2026-10-31"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.period").exists());
+    }
+
+    @Test
+    void rejectsMalformedJsonAndOversizedPayrollNotes() throws Exception {
+        mockMvc.perform(post("/api/v1/payroll-runs")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{not-json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(
+                        "Request body is invalid or contains an unsupported value"));
+
+        mockMvc.perform(post("/api/v1/payroll-runs")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "period": "2026-10",
+                                  "startDate": "2026-10-01",
+                                  "endDate": "2026-10-31",
+                                  "notes": "%s"
+                                }
+                                """.formatted("x".repeat(1001))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.notes").exists());
+    }
+
+    @Test
+    void rejectsMissingSalaryStructureFieldsWithControllerValidation() throws Exception {
+        mockMvc.perform(post("/api/v1/salary-structures")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "basicSalary": -100,
+                                  "housingAllowance": -1,
+                                  "effectiveDate": null,
+                                  "currency": "usd"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.employeeId").exists())
+                .andExpect(jsonPath("$.validationErrors.basicSalary").exists())
+                .andExpect(jsonPath("$.validationErrors.housingAllowance").exists())
+                .andExpect(jsonPath("$.validationErrors.effectiveDate").exists())
+                .andExpect(jsonPath("$.validationErrors.currency").exists());
+    }
+
+    @Test
+    void returnsNotFoundForUnknownPayrollRunAndPayslip() throws Exception {
+        mockMvc.perform(get("/api/v1/payroll-runs/{id}", 999999L))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value(
+                        "PayrollRun not found with id: '999999'"));
+
+        mockMvc.perform(get("/api/v1/payroll-runs/payslips/{payslipId}", 999998L))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value(
+                        "Payslip not found with id: '999998'"));
+    }
+
+    @Test
+    void rejectsInvalidPayrollStatusAndInvalidStatusPayload() throws Exception {
+        mockMvc.perform(patch("/api/v1/payroll-runs/{id}/status", 999999L)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"CANCELLED\"}"))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(patch("/api/v1/payroll-runs/{id}/status", 999999L)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"NOT_A_STATUS\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
     @BeforeEach
     void setUp() {
         mockMvc = webAppContextSetup(webApplicationContext).build();
@@ -91,6 +193,7 @@ class PayrollWorkflowIntegrationTest {
                 .type(DeductionType.PERCENTAGE)
                 .percentage(new BigDecimal("10.00"))
                 .amount(BigDecimal.ZERO)
+                .tax(true)
                 .build());
         structure.addDeduction(Deduction.builder()
                 .name("Health Insurance")
@@ -152,6 +255,20 @@ class PayrollWorkflowIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(request))
                 .andExpect(status().isBadRequest());
+
+        mockMvc.perform(patch("/api/v1/payroll-runs/{id}/status", payrollRunId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"CANCELLED\"}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(patch("/api/v1/payroll-runs/{id}/status", payrollRunId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"APPROVED\"}"))
+                .andExpect(status().isBadRequest());
+
+        persistedPayslip.setUnpaidLeaveDeductionStatus(UnpaidLeaveDeductionStatus.APPLIED);
+        persistedPayslip.setUnpaidLeaveDeductionAmount(BigDecimal.ZERO);
+        payslipRepository.saveAndFlush(persistedPayslip);
 
         mockMvc.perform(patch("/api/v1/payroll-runs/{id}/status", payrollRunId)
                         .contentType(MediaType.APPLICATION_JSON)

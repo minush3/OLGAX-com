@@ -43,7 +43,7 @@ public class SalaryStructure {
 
     @Column(nullable = false, length = 10)
     @Builder.Default
-    private String currency = "LKR";
+    private String currency = PayrollConstants.DEFAULT_CURRENCY;
 
     @Column(nullable = false)
     private LocalDate effectiveDate;

@@ -3,25 +3,20 @@
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
-# Stage 1: Build stage with OpenJDK 21 & Gradle wrapper
+# Stage 1: Build stage with pinned Gradle and OpenJDK 21
 # ------------------------------------------------------------------------------
-FROM eclipse-temurin:21-jdk-jammy AS builder
+FROM gradle:9.8.2-jdk21-jammy AS builder
 WORKDIR /app
 
-# Copy Gradle wrapper and configuration files first for layer caching
-COPY gradlew .
-COPY gradle ./gradle
+# Copy Gradle configuration files first for layer caching
 COPY build.gradle settings.gradle ./
-
-# Fix Windows CRLF line endings on gradlew and make it executable
-RUN sed -i 's/\r$//' gradlew && chmod +x gradlew
 
 # Copy application source code
 COPY src ./src
 
 # Build production executable JAR (skipping unit tests during Docker image build)
 # And copy the non-plain runnable jar as app.jar
-RUN ./gradlew bootJar --no-daemon -x test && \
+RUN gradle bootJar --no-daemon -x test && \
     JAR_PATH="$(find build/libs -maxdepth 1 -type f -name "*.jar" ! -name "*-plain.jar" -print -quit)" && \
     test -n "$JAR_PATH" && cp "$JAR_PATH" /app/app.jar
 

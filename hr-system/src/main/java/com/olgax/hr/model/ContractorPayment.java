@@ -34,7 +34,7 @@ public class ContractorPayment {
 
     @Column(nullable = false, length = 10)
     @Builder.Default
-    private String currency = "LKR";
+    private String currency = PayrollConstants.DEFAULT_CURRENCY;
 
     @Column(length = 1000)
     private String description;

@@ -62,6 +62,25 @@ PostgreSQL is available to other Compose services as `postgres:5432`. Its host p
 
 The current application uses Hibernate `update` to preserve its existing schema behavior. For production schema changes, add and test a versioned migration process before switching to a stricter schema mode.
 
+### Payroll deduction migration requirement
+
+The payroll deduction entity now has an explicit `tax` boolean used instead of deduction-name matching. Before deploying that code to an existing PostgreSQL database, add a migration that:
+
+1. Adds `tax` to the `deductions` table.
+2. Sets existing deductions to `false`.
+3. Adds a `false` default and `NOT NULL` constraint.
+
+The migration must be run and backed up before the application is upgraded. The repository currently uses Hibernate `update`, so it does not provide a versioned migration framework or a tested, ordered production migration yet.
+
+Example PostgreSQL migration statement:
+
+```sql
+ALTER TABLE deductions ADD COLUMN IF NOT EXISTS tax boolean;
+UPDATE deductions SET tax = false WHERE tax IS NULL;
+ALTER TABLE deductions ALTER COLUMN tax SET DEFAULT false;
+ALTER TABLE deductions ALTER COLUMN tax SET NOT NULL;
+```
+
 ## Application URLs
 
 - Web application: <http://localhost:3000>

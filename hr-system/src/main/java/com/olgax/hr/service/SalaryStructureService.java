@@ -6,6 +6,7 @@ import com.olgax.hr.exception.ResourceNotFoundException;
 import com.olgax.hr.model.Deduction;
 import com.olgax.hr.model.DeductionType;
 import com.olgax.hr.model.Employee;
+import com.olgax.hr.model.PayrollConstants;
 import com.olgax.hr.model.SalaryStructure;
 import com.olgax.hr.repository.DeductionRepository;
 import com.olgax.hr.repository.EmployeeRepository;
@@ -52,7 +53,7 @@ public class SalaryStructureService {
                 .housingAllowance(request.getHousingAllowance() != null ? request.getHousingAllowance() : BigDecimal.ZERO)
                 .transportAllowance(request.getTransportAllowance() != null ? request.getTransportAllowance() : BigDecimal.ZERO)
                 .otherAllowances(request.getOtherAllowances() != null ? request.getOtherAllowances() : BigDecimal.ZERO)
-                .currency(request.getCurrency() != null ? request.getCurrency() : "LKR")
+                .currency(request.getCurrency() != null ? request.getCurrency() : PayrollConstants.DEFAULT_CURRENCY)
                 .effectiveDate(request.getEffectiveDate())
                 .active(request.getActive() != null ? request.getActive() : true)
                 .deductions(new ArrayList<>())
@@ -65,6 +66,7 @@ public class SalaryStructureService {
                         .type(deductionDto.getType())
                         .amount(deductionDto.getAmount() != null ? deductionDto.getAmount() : BigDecimal.ZERO)
                         .percentage(deductionDto.getPercentage())
+                        .tax(deductionDto.isTax())
                         .description(deductionDto.getDescription())
                         .build();
                 salaryStructure.addDeduction(deduction);
@@ -126,7 +128,7 @@ public class SalaryStructureService {
         salaryStructure.setHousingAllowance(request.getHousingAllowance() != null ? request.getHousingAllowance() : BigDecimal.ZERO);
         salaryStructure.setTransportAllowance(request.getTransportAllowance() != null ? request.getTransportAllowance() : BigDecimal.ZERO);
         salaryStructure.setOtherAllowances(request.getOtherAllowances() != null ? request.getOtherAllowances() : BigDecimal.ZERO);
-        salaryStructure.setCurrency(request.getCurrency() != null ? request.getCurrency() : "LKR");
+        salaryStructure.setCurrency(request.getCurrency() != null ? request.getCurrency() : PayrollConstants.DEFAULT_CURRENCY);
         salaryStructure.setEffectiveDate(request.getEffectiveDate());
         salaryStructure.setActive(request.getActive() != null ? request.getActive() : true);
 
@@ -139,6 +141,7 @@ public class SalaryStructureService {
                         .type(deductionDto.getType())
                         .amount(deductionDto.getAmount() != null ? deductionDto.getAmount() : BigDecimal.ZERO)
                         .percentage(deductionDto.getPercentage())
+                        .tax(deductionDto.isTax())
                         .description(deductionDto.getDescription())
                         .build();
                 salaryStructure.addDeduction(deduction);
@@ -166,6 +169,7 @@ public class SalaryStructureService {
                 .type(deductionDto.getType())
                 .amount(deductionDto.getAmount() != null ? deductionDto.getAmount() : BigDecimal.ZERO)
                 .percentage(deductionDto.getPercentage())
+                .tax(deductionDto.isTax())
                 .description(deductionDto.getDescription())
                 .build();
 
@@ -196,6 +200,7 @@ public class SalaryStructureService {
         deduction.setType(request.getType());
         deduction.setAmount(request.getAmount() != null ? request.getAmount() : BigDecimal.ZERO);
         deduction.setPercentage(request.getPercentage());
+        deduction.setTax(request.isTax());
         deduction.setDescription(request.getDescription());
         return mapDeductionToDto(deductionRepository.save(deduction));
     }
@@ -254,6 +259,7 @@ public class SalaryStructureService {
                 .type(deduction.getType())
                 .amount(deduction.getAmount())
                 .percentage(deduction.getPercentage())
+                .tax(deduction.isTax())
                 .description(deduction.getDescription())
                 .build();
     }

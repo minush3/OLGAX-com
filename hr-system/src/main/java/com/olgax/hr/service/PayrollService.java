@@ -1,23 +1,36 @@
 package com.olgax.hr.service;
 
-import com.olgax.hr.dto.*;
+import com.olgax.hr.dto.PayrollCalculationResult;
+import com.olgax.hr.dto.PayrollRunRequestDto;
+import com.olgax.hr.dto.PayrollRunResponseDto;
+import com.olgax.hr.dto.PayslipResponseDto;
 import com.olgax.hr.exception.PayrollProcessingException;
 import com.olgax.hr.exception.ResourceNotFoundException;
-import com.olgax.hr.model.*;
+import com.olgax.hr.model.Employee;
+import com.olgax.hr.model.PayrollRun;
+import com.olgax.hr.model.PayrollStatus;
+import com.olgax.hr.model.PayrollConstants;
+import com.olgax.hr.model.Payslip;
+import com.olgax.hr.model.SalaryStructure;
+import com.olgax.hr.model.UnpaidLeaveDeductionStatus;
 import com.olgax.hr.repository.EmployeeRepository;
 import com.olgax.hr.repository.PayrollRunRepository;
 import com.olgax.hr.repository.PayslipRepository;
 import com.olgax.hr.repository.SalaryStructureRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -53,6 +66,7 @@ public class PayrollService {
         if (request.getStartDate().isAfter(request.getEndDate())) {
             throw new PayrollProcessingException("Payroll start date cannot be after end date");
         }
+        validatePeriodDates(request.getPeriod(), request.getStartDate(), request.getEndDate());
 
         if (payrollRunRepository.existsByPeriod(request.getPeriod())) {
             throw new PayrollProcessingException("Payroll has already been processed for period: " + request.getPeriod());
@@ -97,17 +111,33 @@ public class PayrollService {
         BigDecimal sumDeductions = BigDecimal.ZERO;
         BigDecimal sumNetPay = BigDecimal.ZERO;
         int processedCount = 0;
+        Set<String> runCurrencies = new HashSet<>();
+        List<Long> skippedEmployeeIds = new ArrayList<>();
 
         for (Employee employee : targetEmployees) {
             Optional<SalaryStructure> structureOpt = salaryStructureRepository
                     .findByEmployeeIdAndActiveTrue(employee.getId());
 
-            // Skip employees who do not have an active salary structure assigned
             if (structureOpt.isEmpty()) {
+                skippedEmployeeIds.add(employee.getId());
                 continue;
             }
 
             SalaryStructure structure = structureOpt.get();
+            if (structure.getEffectiveDate() != null
+                    && structure.getEffectiveDate().isAfter(request.getStartDate())) {
+                throw new PayrollProcessingException(
+                        "Salary structure effective date cannot be after the payroll start date for employee ID "
+                                + employee.getId());
+            }
+            String currency = structure.getCurrency() == null || structure.getCurrency().isBlank()
+                    ? PayrollConstants.DEFAULT_CURRENCY
+                    : structure.getCurrency();
+            runCurrencies.add(currency);
+            if (runCurrencies.size() > 1) {
+                throw new PayrollProcessingException(
+                        "Payroll cannot mix currencies in a single run");
+            }
             PayrollCalculationResult calc = calculationService.calculateForSalaryStructure(structure);
 
             Payslip payslip = Payslip.builder()
@@ -125,8 +155,10 @@ public class PayrollService {
                             ? UnpaidLeaveDeductionStatus.PENDING : calc.getUnpaidLeaveDeductionStatus())
                     .totalDeductions(calc.getTotalDeductions())
                     .netPay(calc.getNetPay())
-                    .currency(structure.getCurrency())
-                    .status("DRAFT")
+                    .currency(structure.getCurrency() == null || structure.getCurrency().isBlank()
+                            ? PayrollConstants.DEFAULT_CURRENCY
+                            : structure.getCurrency())
+                    .status(PayrollStatus.DRAFT.name())
                     .generatedAt(LocalDateTime.now())
                     .build();
 
@@ -139,6 +171,11 @@ public class PayrollService {
             sumDeductions = sumDeductions.add(calc.getTotalDeductions());
             sumNetPay = sumNetPay.add(calc.getNetPay());
             processedCount++;
+        }
+
+        if (!skippedEmployeeIds.isEmpty()) {
+            throw new PayrollProcessingException(
+                    "No active salary structure found for employee IDs: " + skippedEmployeeIds);
         }
 
         if (processedCount == 0) {
@@ -154,8 +191,13 @@ public class PayrollService {
         payrollRun.setTotalNetPay(sumNetPay);
         payrollRun.setTotalEmployees(processedCount);
 
-        PayrollRun savedRun = payrollRunRepository.save(payrollRun);
-        return mapToResponseDto(savedRun, true);
+        try {
+            PayrollRun savedRun = payrollRunRepository.save(payrollRun);
+            return mapToResponseDto(savedRun, true);
+        } catch (DataIntegrityViolationException exception) {
+            throw new PayrollProcessingException(
+                    "Payroll has already been processed for period: " + request.getPeriod());
+        }
     }
 
     public PayrollRunResponseDto updatePayrollRunStatus(Long id, PayrollStatus newStatus) {
@@ -170,6 +212,15 @@ public class PayrollService {
         if (!validTransition) {
             throw new PayrollProcessingException(
                     "Invalid payroll status transition from " + run.getStatus() + " to " + newStatus);
+        }
+
+        if ((newStatus == PayrollStatus.APPROVED || newStatus == PayrollStatus.PAID)
+                && run.getPayslips() != null
+                && run.getPayslips().stream().anyMatch(payslip ->
+                payslip.getUnpaidLeaveDeductionStatus() == null
+                        || payslip.getUnpaidLeaveDeductionStatus() == UnpaidLeaveDeductionStatus.PENDING)) {
+            throw new PayrollProcessingException(
+                    "Payroll cannot be approved or paid while unpaid-leave deductions are pending");
         }
 
         run.setStatus(newStatus);
@@ -223,6 +274,20 @@ public class PayrollService {
         return payslipRepository.findByEmployeeId(employeeId).stream()
                 .map(this::mapPayslipToDto)
                 .collect(Collectors.toList());
+    }
+
+    private void validatePeriodDates(String period, LocalDate startDate, LocalDate endDate) {
+        try {
+            YearMonth payrollPeriod = YearMonth.parse(period);
+            YearMonth startPeriod = YearMonth.from(startDate);
+            YearMonth endPeriod = YearMonth.from(endDate);
+            if (!payrollPeriod.equals(startPeriod) || !payrollPeriod.equals(endPeriod)) {
+                throw new PayrollProcessingException(
+                        "Payroll start and end dates must fall within period: " + period);
+            }
+        } catch (java.time.format.DateTimeParseException exception) {
+            throw new PayrollProcessingException("Payroll period must use YYYY-MM format");
+        }
     }
 
     private PayrollRunResponseDto mapToResponseDto(PayrollRun run, boolean includePayslips) {

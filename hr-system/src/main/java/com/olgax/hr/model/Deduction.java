@@ -34,6 +34,10 @@ public class Deduction {
     @Column(precision = 5, scale = 2)
     private BigDecimal percentage;
 
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean tax = false;
+
     private String description;
 
     @ManyToOne(fetch = FetchType.LAZY)

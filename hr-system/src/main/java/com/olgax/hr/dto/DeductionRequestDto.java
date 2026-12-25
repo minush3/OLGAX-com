@@ -6,6 +6,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -20,6 +21,7 @@ import java.math.BigDecimal;
 public class DeductionRequestDto {
 
     @NotBlank(message = "Deduction name is required")
+    @Size(max = 100, message = "Deduction name must not exceed 100 characters")
     private String name;
 
     @Builder.Default
@@ -34,6 +36,9 @@ public class DeductionRequestDto {
     @DecimalMax(value = "100.0", message = "Percentage cannot exceed 100")
     @Digits(integer = 3, fraction = 2, message = "Percentage supports up to 3 digits and 2 decimals")
     private BigDecimal percentage;
+
+    @Builder.Default
+    private boolean tax = false;
 
     private String description;
 }
