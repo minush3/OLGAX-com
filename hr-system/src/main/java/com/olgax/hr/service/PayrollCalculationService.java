@@ -11,7 +11,6 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * PayrollCalculationService (v0.1)
@@ -19,7 +18,7 @@ import java.util.Locale;
  * Provides core payroll calculation logic:
  * - Gross Pay = Basic Salary + Allowances (Housing + Transport + Other)
  * - Deductions = Sum of fixed and percentage-based employee deductions
- * - Tax = explicitly configured deduction whose name contains "tax"
+ * - Tax = deductions explicitly marked as tax
  * - Net Pay = Gross Pay - (Tax + Deductions)
  */
 @Service
@@ -101,6 +100,10 @@ public class PayrollCalculationService {
 
         // 3. Net Pay = Gross Pay - Total Deductions
         BigDecimal netPay = grossPay.subtract(totalDeductions).setScale(SCALE, ROUNDING_MODE);
+        if (netPay.compareTo(BigDecimal.ZERO) < 0) {
+            throw new PayrollProcessingException(
+                    "Net pay cannot be negative; deductions exceed gross pay");
+        }
 
         return PayrollCalculationResult.builder()
                 .basicSalary(safeBasic)
@@ -138,7 +141,9 @@ public class PayrollCalculationService {
             throw new PayrollProcessingException("Basic salary is required");
         }
         BigDecimal basicSalary = structure.getBasicSalary().setScale(SCALE, ROUNDING_MODE);
-        validateNonNegative(basicSalary, "Basic salary");
+        if (basicSalary.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new PayrollProcessingException("Basic salary must be greater than zero");
+        }
 
         validateNonNegative(valueOrZero(structure.getHousingAllowance()), "Housing allowance");
         validateNonNegative(valueOrZero(structure.getTransportAllowance()), "Transport allowance");
@@ -175,8 +180,7 @@ public class PayrollCalculationService {
                 }
                 validateNonNegative(deductionValue, "Deduction");
 
-                if (deduction.getName() != null
-                        && deduction.getName().toLowerCase(Locale.ROOT).contains("tax")) {
+                if (deduction.isTax()) {
                     computedTax = computedTax.add(deductionValue);
                 } else {
                     computedDeductions = computedDeductions.add(deductionValue);

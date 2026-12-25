@@ -1,36 +1,77 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# OLGAX HR Frontend
 
-## Getting Started
+The `hr-frontend` package is the web interface for the OLGAX HR Management System. It is built with Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4, Base UI, and Lucide React.
 
-First, run the development server:
+The UI provides:
+
+- Employee directory, search, creation, editing, profile viewing, and deletion
+- Department management
+- Salary structures and deduction configuration
+- Payroll run creation, approval, payment status, payslips, and PDF downloads
+- Contractor payment management and sandbox synchronization
+
+## Prerequisites
+
+- Node.js 20 or 22
+- npm
+- The Spring Boot backend available locally or through Docker Compose
+
+## Local development
+
+From this directory:
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open <http://localhost:3000>.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+The development server expects the backend at `http://localhost:8080/api/v1`. The same-origin `/api/v1` rewrite is configured in `next.config.ts`; `API_INTERNAL_URL` controls the server-side proxy destination.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```powershell
+$env:API_INTERNAL_URL="http://localhost:8080"
+npm run dev
+```
 
-## Learn More
+```bash
+API_INTERNAL_URL=http://localhost:8080 npm run dev
+```
 
-To learn more about Next.js, take a look at the following resources:
+Some existing client components also use `http://127.0.0.1:8080/api/v1` directly. Keep the backend available on port `8080` when running the frontend locally.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Available scripts
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the Next.js development server |
+| `npm run build` | Create a production build |
+| `npm run start` | Start the built standalone application |
+| `npm run lint` | Run ESLint |
 
-## Deploy on Vercel
+## Docker
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+For the complete application stack, use the repository-root Compose file:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+docker compose up -d --build
+```
+
+The frontend container uses `API_INTERNAL_URL=http://backend:8080` and proxies browser requests from `/api/v1` to the Spring Boot service over the Compose network.
+
+See [DEPLOYMENT.md](../DEPLOYMENT.md) for environment variables, backup/restore procedures, and deployment guidance.
+
+## Project layout
+
+```text
+hr-frontend/
+├── app/
+│   ├── layout.tsx       # Shared navigation and metadata
+│   ├── page.tsx         # Employee management
+│   ├── departments/     # Department management
+│   └── payroll/         # Payroll and contractor UI
+├── components/          # Domain and reusable UI components
+├── lib/                 # Shared frontend utilities
+├── public/              # Static assets
+└── next.config.ts        # API rewrite and Next.js configuration
+```

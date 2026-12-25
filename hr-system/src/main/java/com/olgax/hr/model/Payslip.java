@@ -78,7 +78,7 @@ public class Payslip {
 
     @Column(nullable = false, length = 10)
     @Builder.Default
-    private String currency = "LKR";
+    private String currency = PayrollConstants.DEFAULT_CURRENCY;
 
     @Column(nullable = false)
     @Builder.Default
@@ -86,5 +86,5 @@ public class Payslip {
 
     @Column(length = 20)
     @Builder.Default
-    private String status = "DRAFT";
+    private String status = PayrollStatus.DRAFT.name();
 }

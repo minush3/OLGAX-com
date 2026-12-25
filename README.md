@@ -1,7 +1,7 @@
 # 🏢 OLGAX HR Management System
 
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.1-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
-[![Next.js](https://img.shields.io/badge/Next.js-16.4.2-black?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-16.5.1-black?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
 [![React](https://img.shields.io/badge/React-19.3.0-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![Java](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)](https://openjdk.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
@@ -346,13 +346,13 @@ All backend endpoints are prefixed with `/api/v1`.
   "effectiveDate": "2026-01-01",
   "active": true,
   "deductions": [
-    { "name": "Health Insurance", "type": "FIXED", "amount": 75.00 },
-    { "name": "Income Tax", "type": "PERCENTAGE", "percentage": 5.00 }
+    { "name": "Health Insurance", "type": "FIXED", "amount": 75.00, "tax": false },
+    { "name": "Income Tax", "type": "PERCENTAGE", "percentage": 5.00, "tax": true }
   ]
 }
 ```
 
-For v0.1, percentages are calculated against basic salary. Tax is not legally calculated: configure it as a deduction (use a deduction name containing `tax` to classify it as tax in the payslip). Gross pay is basic salary plus all allowances; net pay subtracts all configured deductions, including tax. No implicit tax is applied.
+For v0.1, percentages are calculated against basic salary. Tax is not legally calculated: configure each tax item explicitly with `"tax": true`. Gross pay is basic salary plus all allowances; net pay subtracts all configured deductions, including tax. No implicit tax is applied.
 
 #### Unpaid Leave (Pending Dependency)
 

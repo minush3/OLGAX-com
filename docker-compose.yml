@@ -75,7 +75,7 @@ services:
       PORT: 3000
       API_INTERNAL_URL: http://backend:8080
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "Promise.all([fetch('http://127.0.0.1:3000'),fetch('http://127.0.0.1:3000/api/v1/payroll-runs')]).then(([page,api])=>process.exit(page.ok&&api.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 10

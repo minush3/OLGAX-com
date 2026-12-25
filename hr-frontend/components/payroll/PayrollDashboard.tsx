@@ -50,6 +50,7 @@ type DeductionForm = {
   type: DeductionType;
   amount: string;
   percentage: string;
+  tax: boolean;
   description: string;
 };
 type SalaryForm = {
@@ -75,6 +76,7 @@ type ContractorForm = {
 };
 
 const EMPTY_PAYSLIPS: Payslip[] = [];
+const DEFAULT_CURRENCY = "LKR";
 
 const TABS: { id: TabId; label: string; icon: typeof Wallet }[] = [
   { id: "run", label: "Run Monthly Payroll", icon: Wallet },
@@ -106,8 +108,10 @@ function periodDates(period: string) {
   };
 }
 
-function formatMoney(value: number | null | undefined, currency = "LKR"): string {
-  const amount = Number.isFinite(Number(value)) ? Number(value) : 0;
+function formatMoney(value: number | null | undefined, currency = DEFAULT_CURRENCY): string {
+  const numericValue = Number(value);
+  if (value == null || !Number.isFinite(numericValue)) return "Check input";
+  const amount = numericValue;
   return `${currency} ${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
@@ -126,7 +130,7 @@ function emptySalaryForm(employeeId = ""): SalaryForm {
     housingAllowance: "0",
     transportAllowance: "0",
     otherAllowances: "0",
-    currency: "LKR",
+    currency: DEFAULT_CURRENCY,
     effectiveDate: localDate(new Date()),
     active: true,
     deductions: [],
@@ -140,7 +144,7 @@ function salaryFormFromStructure(structure: SalaryStructure): SalaryForm {
     housingAllowance: String(structure.housingAllowance),
     transportAllowance: String(structure.transportAllowance),
     otherAllowances: String(structure.otherAllowances),
-    currency: structure.currency || "LKR",
+    currency: structure.currency || DEFAULT_CURRENCY,
     effectiveDate: structure.effectiveDate,
     active: structure.active,
     deductions: (structure.deductions || []).map((deduction) => ({
@@ -148,6 +152,7 @@ function salaryFormFromStructure(structure: SalaryStructure): SalaryForm {
       type: deduction.type,
       amount: deduction.amount == null ? "" : String(deduction.amount),
       percentage: deduction.percentage == null ? "" : String(deduction.percentage),
+      tax: deduction.tax === true,
       description: deduction.description || "",
     })),
   };
@@ -159,7 +164,7 @@ function emptyContractorForm(): ContractorForm {
     contractorReference: "",
     amount: "",
     paymentDate: localDate(new Date()),
-    currency: "LKR",
+    currency: DEFAULT_CURRENCY,
     description: "",
     invoiceReference: "",
     paymentStatus: "PENDING",
@@ -172,7 +177,7 @@ function contractorFormFromPayment(payment: ContractorPayment): ContractorForm {
     contractorReference: payment.contractorReference || "",
     amount: String(payment.amount),
     paymentDate: payment.paymentDate,
-    currency: payment.currency || "LKR",
+    currency: payment.currency || DEFAULT_CURRENCY,
     description: payment.description || "",
     invoiceReference: payment.invoiceReference || "",
     paymentStatus: payment.paymentStatus || "PENDING",
@@ -180,30 +185,58 @@ function contractorFormFromPayment(payment: ContractorPayment): ContractorForm {
 }
 
 function calculatePreview(form: SalaryForm) {
-  const amount = (input: string) => {
+  const amount = (input: string, allowZero = true) => {
     const parsed = Number(input);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    if (!Number.isFinite(parsed) || parsed < 0) return Number.NaN;
+    if (!allowZero && parsed <= 0) return Number.NaN;
+    return parsed;
   };
-  const basic = amount(form.basicSalary);
-  const allowances = amount(form.housingAllowance) + amount(form.transportAllowance) + amount(form.otherAllowances);
+  const roundMoney = (value: number) =>
+    Math.round((value + Number.EPSILON) * 100) / 100;
+  const basic = roundMoney(amount(form.basicSalary, false));
+  const allowances = roundMoney(
+    amount(form.housingAllowance, true)
+      + amount(form.transportAllowance, true)
+      + amount(form.otherAllowances, true),
+  );
   let tax = 0;
   let deductions = 0;
   for (const deduction of form.deductions) {
-    const value = deduction.type === "PERCENTAGE"
-      ? basic * (amount(deduction.percentage) / 100)
+    const rawValue = deduction.type === "PERCENTAGE"
+      ? amount(deduction.percentage)
       : amount(deduction.amount);
-    if (deduction.name.toLowerCase().includes("tax")) tax += value;
+    if (!Number.isFinite(rawValue) || (deduction.type === "PERCENTAGE" && rawValue > 100)) {
+      return {
+        basic,
+        allowances,
+        gross: Number.NaN,
+        tax: Number.NaN,
+        deductions: Number.NaN,
+        totalDeductions: Number.NaN,
+        net: Number.NaN,
+      };
+    }
+    const value = roundMoney(
+      deduction.type === "PERCENTAGE"
+        ? basic * (rawValue / 100)
+        : rawValue,
+    );
+    if (deduction.tax) tax += value;
     else deductions += value;
   }
-  const gross = basic + allowances;
+  const gross = roundMoney(basic + allowances);
+  tax = roundMoney(tax);
+  deductions = roundMoney(deductions);
+  const totalDeductions = roundMoney(tax + deductions);
+  const net = roundMoney(gross - totalDeductions);
   return {
     basic,
     allowances,
     gross,
     tax,
     deductions,
-    totalDeductions: tax + deductions,
-    net: gross - tax - deductions,
+    totalDeductions,
+    net,
   };
 }
 
@@ -495,7 +528,7 @@ export default function PayrollDashboard() {
 
   const taxRules = useMemo(() => salaryStructures.flatMap((structure) =>
     (structure.deductions || [])
-      .filter((deduction) => deduction.name.toLowerCase().includes("tax"))
+    .filter((deduction) => deduction.tax)
       .map((deduction) => ({ structure, deduction })),
   ), [salaryStructures]);
 
@@ -552,6 +585,12 @@ export default function PayrollDashboard() {
     if (!runForm.endDate) errors.endDate = "End date is required.";
     if (runForm.startDate && runForm.endDate && runForm.startDate > runForm.endDate) {
       errors.endDate = "End date cannot be before the start date.";
+    }
+    if (runForm.period && /^\d{4}-\d{2}$/.test(runForm.period)
+      && runForm.startDate && runForm.endDate
+      && (runForm.startDate.slice(0, 7) !== runForm.period
+        || runForm.endDate.slice(0, 7) !== runForm.period)) {
+      errors.period = "Payroll dates must fall within the selected period.";
     }
     setRunErrors(errors);
     if (Object.keys(errors).length) return;
@@ -629,7 +668,11 @@ export default function PayrollDashboard() {
       }
     }
     salaryForm.deductions.forEach((deduction, index) => {
-      if (!deduction.name.trim()) errors[`deduction-${index}-name`] = "Name is required.";
+      if (!deduction.name.trim()) {
+        errors[`deduction-${index}-name`] = "Name is required.";
+      } else if (deduction.name.trim().length > 100) {
+        errors[`deduction-${index}-name`] = "Name must be 100 characters or fewer.";
+      }
       const value = Number(deduction.type === "FIXED" ? deduction.amount : deduction.percentage);
       if (!Number.isFinite(value) || value < 0) {
         errors[`deduction-${index}-value`] = "Enter a valid non-negative value.";
@@ -660,6 +703,7 @@ export default function PayrollDashboard() {
         type: deduction.type,
         amount: deduction.type === "FIXED" ? Number(deduction.amount) : 0,
         percentage: deduction.type === "PERCENTAGE" ? Number(deduction.percentage) : null,
+        tax: deduction.tax,
         description: deduction.description.trim() || null,
       })),
     };
@@ -708,7 +752,7 @@ export default function PayrollDashboard() {
   function addSalaryDeduction() {
     setSalaryForm((form) => ({
       ...form,
-      deductions: [...form.deductions, { name: "", type: "FIXED", amount: "", percentage: "", description: "" }],
+      deductions: [...form.deductions, { name: "", type: "FIXED", amount: "", percentage: "", tax: false, description: "" }],
     }));
   }
 
@@ -790,6 +834,9 @@ export default function PayrollDashboard() {
     event.preventDefault();
     const errors: Record<string, string> = {};
     if (!contractorForm.contractorName.trim()) errors.contractorName = "Contractor name is required.";
+    else if (contractorForm.contractorName.trim().length > 150) errors.contractorName = "Must be 150 characters or fewer.";
+    if (contractorForm.contractorReference.length > 100) errors.contractorReference = "Must be 100 characters or fewer.";
+    if (contractorForm.description.length > 1000) errors.description = "Must be 1000 characters or fewer.";
     const amount = Number(contractorForm.amount);
     if (!Number.isFinite(amount) || amount < 0) errors.amount = "Enter a valid non-negative amount.";
     else if (Math.round(amount * 100) !== amount * 100) errors.amount = "Use no more than 2 decimal places.";
@@ -868,6 +915,10 @@ export default function PayrollDashboard() {
   }
 
   const displayCurrentRun = summaryRun;
+  const leaveDeductionPending = displayCurrentRun?.payslips?.some(
+    (payslip) => !payslip.unpaidLeaveDeductionStatus
+      || payslip.unpaidLeaveDeductionStatus === "PENDING",
+  ) ?? false;
   const workflowIndex = !displayCurrentRun ? 0
     : displayCurrentRun.status === "DRAFT" ? 1
       : displayCurrentRun.status === "APPROVED" ? 2
@@ -1002,7 +1053,7 @@ export default function PayrollDashboard() {
                           {step.index === 1 && displayCurrentRun?.status === "DRAFT" && (
                             <Button
                               size="sm"
-                              disabled={runMutationId === displayCurrentRun.id}
+                              disabled={runMutationId === displayCurrentRun.id || leaveDeductionPending}
                               onClick={() => void updateRunStatus(displayCurrentRun, "APPROVED")}
                               className="mt-3 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
                             >
@@ -1013,7 +1064,7 @@ export default function PayrollDashboard() {
                           {step.index === 2 && displayCurrentRun?.status === "APPROVED" && (
                             <Button
                               size="sm"
-                              disabled={runMutationId === displayCurrentRun.id}
+                              disabled={runMutationId === displayCurrentRun.id || leaveDeductionPending}
                               onClick={() => void updateRunStatus(displayCurrentRun, "PAID")}
                               className="mt-3 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
                             >
@@ -1034,21 +1085,21 @@ export default function PayrollDashboard() {
                 <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                   <StatCard
                     label="Total Gross Pay"
-                    value={formatMoney(summaryRun?.totalGrossPay, "LKR")}
+                    value={formatMoney(summaryRun?.totalGrossPay, summaryRun?.payslips?.[0]?.currency ?? DEFAULT_CURRENCY)}
                     detail={summaryRun ? `Payroll cycle ${summaryRun.period}` : "No current-period run"}
                     icon={CircleDollarSign}
                     tone="indigo"
                   />
                   <StatCard
                     label="Total Deductions"
-                    value={formatMoney(summaryRun?.totalDeductions, "LKR")}
+                    value={formatMoney(summaryRun?.totalDeductions, summaryRun?.payslips?.[0]?.currency ?? DEFAULT_CURRENCY)}
                     detail={summaryRun ? `${formatMoney(summaryRun.totalTax)} tax included` : "No current-period run"}
                     icon={ArrowRight}
                     tone="rose"
                   />
                   <StatCard
                     label="Net Salary Payable"
-                    value={formatMoney(summaryRun?.totalNetPay, "LKR")}
+                    value={formatMoney(summaryRun?.totalNetPay, summaryRun?.payslips?.[0]?.currency ?? DEFAULT_CURRENCY)}
                     detail={summaryRun ? `${summaryRun.totalEmployees} employee payslips` : "No current-period run"}
                     icon={Wallet}
                     tone="emerald"
@@ -1285,7 +1336,7 @@ export default function PayrollDashboard() {
                 </div>
                 <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm shadow-slate-200/30">
                   {filteredTaxRules.length === 0 ? (
-                    <EmptyState title={taxRules.length ? "No matching tax deductions" : "No tax deductions configured"} description={taxRules.length ? "Try another search." : "Add a fixed or percentage deduction with “tax” in its name to a salary structure."} icon={BadgeDollarSign} />
+                    <EmptyState title={taxRules.length ? "No matching tax deductions" : "No tax deductions configured"} description={taxRules.length ? "Try another search." : "Edit a salary structure and explicitly mark a deduction as tax."} icon={BadgeDollarSign} />
                   ) : (
                     <Table className="min-w-[750px]">
                       <TableHeader className="bg-slate-50/80">
@@ -1513,7 +1564,7 @@ export default function PayrollDashboard() {
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <h3 className="text-sm font-bold text-slate-900">Deductions and tax</h3>
-                      <p className="mt-1 text-xs text-slate-500">Name a configured tax deduction with “tax” to classify it as tax.</p>
+                      <p className="mt-1 text-xs text-slate-500">Mark a deduction as tax explicitly; deduction names are not used to classify tax.</p>
                     </div>
                     <Button type="button" variant="outline" size="sm" onClick={addSalaryDeduction} className="rounded-lg">
                       <Plus className="mr-1.5 size-3.5" />Add deduction
@@ -1524,7 +1575,7 @@ export default function PayrollDashboard() {
                   ) : (
                     <div className="space-y-3">
                       {salaryForm.deductions.map((deduction, index) => (
-                        <div key={`${editingStructureId ?? "new"}-${index}`} className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:grid-cols-[1.2fr_0.8fr_1fr_auto]">
+                        <div key={`${editingStructureId ?? "new"}-${index}`} className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:grid-cols-[1.2fr_0.8fr_1fr_auto_auto]">
                           <Field label="Name" error={salaryErrors[`deduction-${index}-name`]}>
                             <Input value={deduction.name} onChange={(event) => updateSalaryDeduction(index, { name: event.target.value })} placeholder="e.g. Income Tax" className={INPUT_CLASS} />
                           </Field>
@@ -1534,6 +1585,15 @@ export default function PayrollDashboard() {
                               <option value="PERCENTAGE">Percentage</option>
                             </select>
                           </Field>
+                          <label className="mt-6 flex items-center gap-2 text-sm text-slate-700">
+                            <input
+                              type="checkbox"
+                              checked={deduction.tax}
+                              onChange={(event) => updateSalaryDeduction(index, { tax: event.target.checked })}
+                              className="size-4 rounded border-slate-300"
+                            />
+                            Tax
+                          </label>
                           <Field label={deduction.type === "FIXED" ? "Amount" : "Percent of basic"} error={salaryErrors[`deduction-${index}-value`]}>
                             <Input
                               type="number"
@@ -1709,7 +1769,7 @@ export default function PayrollDashboard() {
             <Field label="Contractor name *" error={contractorErrors.contractorName}>
               <Input value={contractorForm.contractorName} onChange={(event) => setContractorForm({ ...contractorForm, contractorName: event.target.value })} maxLength={150} className={INPUT_CLASS} />
             </Field>
-            <Field label="Contractor ID/reference">
+            <Field label="Contractor ID/reference" error={contractorErrors.contractorReference}>
               <Input value={contractorForm.contractorReference} onChange={(event) => setContractorForm({ ...contractorForm, contractorReference: event.target.value })} maxLength={100} className={INPUT_CLASS} />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -1731,7 +1791,7 @@ export default function PayrollDashboard() {
                 </select>
               </Field>
             </div>
-            <Field label="Description">
+            <Field label="Description" error={contractorErrors.description}>
               <Input value={contractorForm.description} onChange={(event) => setContractorForm({ ...contractorForm, description: event.target.value })} maxLength={1000} placeholder="Optional payment notes" className={INPUT_CLASS} />
             </Field>
             <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">

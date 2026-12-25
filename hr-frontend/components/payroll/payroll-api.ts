@@ -20,6 +20,7 @@ export interface Deduction {
   type: DeductionType;
   amount: number;
   percentage?: number | null;
+  tax?: boolean;
   description?: string | null;
 }
 

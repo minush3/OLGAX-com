@@ -1,9 +1,11 @@
 package com.olgax.hr.dto;
 
+import com.olgax.hr.model.PayrollConstants;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -45,8 +47,9 @@ public class SalaryStructureRequestDto {
     private BigDecimal otherAllowances = BigDecimal.ZERO;
 
     @Size(max = 10, message = "Currency code must not exceed 10 characters")
+    @Pattern(regexp = "[A-Z]{3}", message = "Currency must be a three-letter uppercase code")
     @Builder.Default
-    private String currency = "LKR";
+    private String currency = PayrollConstants.DEFAULT_CURRENCY;
 
     @NotNull(message = "Effective date is required")
     private LocalDate effectiveDate;
@@ -56,5 +59,5 @@ public class SalaryStructureRequestDto {
 
     @Valid
     @Builder.Default
-    private List<DeductionRequestDto> deductions = new ArrayList<>();
+    private List<@Valid DeductionRequestDto> deductions = new ArrayList<>();
 }

@@ -10,6 +10,7 @@ import com.olgax.hr.integration.olgax.OlgaxInvoiceResult;
 import com.olgax.hr.model.ContractorPayment;
 import com.olgax.hr.model.ContractorPaymentStatus;
 import com.olgax.hr.model.InvoiceSyncStatus;
+import com.olgax.hr.model.PayrollConstants;
 import com.olgax.hr.repository.ContractorPaymentRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,7 +52,7 @@ public class ContractorPaymentService {
         payment.setContractorName(request.getContractorName());
         payment.setAmount(request.getAmount());
         payment.setPaymentDate(request.getPaymentDate());
-        payment.setCurrency(request.getCurrency() == null ? "LKR" : request.getCurrency());
+        payment.setCurrency(request.getCurrency() == null ? PayrollConstants.DEFAULT_CURRENCY : request.getCurrency());
         payment.setDescription(request.getDescription());
         payment.setInvoiceReference(request.getInvoiceReference());
         payment.setContractorReference(request.getContractorReference());
@@ -113,7 +114,7 @@ public class ContractorPaymentService {
                 .contractorName(request.getContractorName())
                 .amount(request.getAmount())
                 .paymentDate(request.getPaymentDate())
-                .currency(request.getCurrency() == null ? "LKR" : request.getCurrency())
+                .currency(request.getCurrency() == null ? PayrollConstants.DEFAULT_CURRENCY : request.getCurrency())
                 .description(request.getDescription())
                 .invoiceReference(request.getInvoiceReference())
                 .contractorReference(request.getContractorReference())

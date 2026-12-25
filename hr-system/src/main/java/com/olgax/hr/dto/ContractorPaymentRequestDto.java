@@ -4,9 +4,11 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 import com.olgax.hr.model.ContractorPaymentStatus;
+import com.olgax.hr.model.PayrollConstants;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -27,7 +29,8 @@ public class ContractorPaymentRequestDto {
     private LocalDate paymentDate;
 
     @Size(max = 10, message = "Currency code must not exceed 10 characters")
-    private String currency = "LKR";
+    @Pattern(regexp = "[A-Z]{3}", message = "Currency must be a three-letter uppercase code")
+    private String currency = PayrollConstants.DEFAULT_CURRENCY;
 
     @Size(max = 1000, message = "Description must not exceed 1000 characters")
     private String description;

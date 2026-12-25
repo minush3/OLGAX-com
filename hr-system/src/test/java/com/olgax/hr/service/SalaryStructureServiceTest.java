@@ -1,6 +1,9 @@
 package com.olgax.hr.service;
 
 import com.olgax.hr.dto.SalaryStructureRequestDto;
+import com.olgax.hr.dto.DeductionRequestDto;
+import com.olgax.hr.exception.PayrollProcessingException;
+import com.olgax.hr.model.DeductionType;
 import com.olgax.hr.model.Employee;
 import com.olgax.hr.model.SalaryStructure;
 import com.olgax.hr.repository.DeductionRepository;
@@ -20,6 +23,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -66,6 +70,59 @@ class SalaryStructureServiceTest {
         assertSame(newEmployee, movingStructure.getEmployee());
         assertTrue(movingStructure.isActive());
         assertFalse(existingStructure.isActive());
+    }
+
+    @Test
+    void rejectsPercentageDeductionAboveOneHundred() {
+        DeductionRequestDto deduction = DeductionRequestDto.builder()
+                .name("Invalid percentage")
+                .type(DeductionType.PERCENTAGE)
+                .percentage(new BigDecimal("100.01"))
+                .build();
+
+        assertThrows(PayrollProcessingException.class,
+                () -> salaryStructureService.createSalaryStructure(
+                        SalaryStructureRequestDto.builder()
+                                .employeeId(1L)
+                                .basicSalary(new BigDecimal("1000.00"))
+                                .effectiveDate(LocalDate.of(2026, 12, 1))
+                                .deductions(java.util.List.of(deduction))
+                                .build()));
+    }
+
+    @Test
+    void rejectsFixedDeductionWithNegativeAmount() {
+        DeductionRequestDto deduction = DeductionRequestDto.builder()
+                .name("Invalid fixed")
+                .type(DeductionType.FIXED)
+                .amount(new BigDecimal("-10.00"))
+                .build();
+
+        assertThrows(PayrollProcessingException.class,
+                () -> salaryStructureService.createSalaryStructure(
+                        SalaryStructureRequestDto.builder()
+                                .employeeId(1L)
+                                .basicSalary(new BigDecimal("1000.00"))
+                                .effectiveDate(LocalDate.of(2026, 12, 1))
+                                .deductions(java.util.List.of(deduction))
+                                .build()));
+    }
+
+    @Test
+    void rejectsFixedDeductionWithMissingAmount() {
+        DeductionRequestDto deduction = DeductionRequestDto.builder()
+                .name("Missing fixed amount")
+                .type(DeductionType.FIXED)
+                .build();
+
+        assertThrows(PayrollProcessingException.class,
+                () -> salaryStructureService.createSalaryStructure(
+                        SalaryStructureRequestDto.builder()
+                                .employeeId(1L)
+                                .basicSalary(new BigDecimal("1000.00"))
+                                .effectiveDate(LocalDate.of(2026, 12, 1))
+                                .deductions(java.util.List.of(deduction))
+                                .build()));
     }
 
     private Employee employee(Long id) {

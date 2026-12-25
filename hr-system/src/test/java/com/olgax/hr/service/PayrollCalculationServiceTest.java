@@ -2,7 +2,11 @@ package com.olgax.hr.service;
 
 import com.olgax.hr.dto.PayrollCalculationResult;
 import com.olgax.hr.exception.PayrollProcessingException;
-import com.olgax.hr.model.*;
+import com.olgax.hr.model.Deduction;
+import com.olgax.hr.model.DeductionType;
+import com.olgax.hr.model.Employee;
+import com.olgax.hr.model.SalaryStructure;
+import com.olgax.hr.model.UnpaidLeaveDeductionStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -116,6 +120,7 @@ class PayrollCalculationServiceTest {
                 .name("Income Tax")
                 .type(DeductionType.FIXED)
                 .amount(new BigDecimal("300.00"))
+                .tax(true)
                 .build());
 
         SalaryStructure structure = SalaryStructure.builder()
@@ -162,7 +167,26 @@ class PayrollCalculationServiceTest {
     }
 
     @Test
-    void calculateForSalaryStructureAllowsZeroValues() {
+    void calculateForSalaryStructureUsesExplicitTaxFlagNotDeductionName() {
+        Deduction deduction = Deduction.builder()
+                .name("Income Tax Relief")
+                .type(DeductionType.FIXED)
+                .amount(new BigDecimal("100.00"))
+                .tax(false)
+                .build();
+        SalaryStructure structure = SalaryStructure.builder()
+                .basicSalary(new BigDecimal("1000.00"))
+                .deductions(List.of(deduction))
+                .build();
+
+        PayrollCalculationResult result = calculationService.calculateForSalaryStructure(structure);
+
+        assertEquals(BigDecimal.ZERO.setScale(2), result.getTaxAmount());
+        assertEquals(new BigDecimal("100.00"), result.getDeductionsAmount());
+    }
+
+    @Test
+    void calculateForSalaryStructureRejectsZeroBasicSalary() {
         SalaryStructure structure = SalaryStructure.builder()
                 .basicSalary(BigDecimal.ZERO)
                 .housingAllowance(BigDecimal.ZERO)
@@ -171,10 +195,8 @@ class PayrollCalculationServiceTest {
                 .deductions(new ArrayList<>())
                 .build();
 
-        PayrollCalculationResult result = calculationService.calculateForSalaryStructure(structure);
-
-        assertEquals(new BigDecimal("0.00"), result.getGrossPay());
-        assertEquals(new BigDecimal("0.00"), result.getNetPay());
+        assertThrows(PayrollProcessingException.class,
+                () -> calculationService.calculateForSalaryStructure(structure));
     }
 
     @Test
@@ -191,5 +213,95 @@ class PayrollCalculationServiceTest {
 
         assertThrows(PayrollProcessingException.class,
                 () -> calculationService.calculateForSalaryStructure(structure));
+    }
+
+    @Test
+    void calculateNetPayRejectsNegativeNetPay() {
+        assertThrows(PayrollProcessingException.class, () ->
+                calculationService.calculateNetPay(
+                        new BigDecimal("100.00"),
+                        BigDecimal.ZERO,
+                        new BigDecimal("80.00"),
+                        new BigDecimal("50.00")));
+    }
+
+    @Test
+    void calculateForSalaryStructureRejectsMissingBasicSalary() {
+        SalaryStructure structure = SalaryStructure.builder()
+                .housingAllowance(BigDecimal.ZERO)
+                .transportAllowance(BigDecimal.ZERO)
+                .otherAllowances(BigDecimal.ZERO)
+                .deductions(new ArrayList<>())
+                .build();
+
+        assertThrows(PayrollProcessingException.class,
+                () -> calculationService.calculateForSalaryStructure(structure));
+    }
+
+    @Test
+    void calculateForSalaryStructureAllowsZeroAndOneHundredPercentageDeductionBoundaries() {
+        Deduction zeroDeduction = Deduction.builder()
+                .name("Zero")
+                .type(DeductionType.PERCENTAGE)
+                .percentage(BigDecimal.ZERO)
+                .build();
+        Deduction maximumDeduction = Deduction.builder()
+                .name("Maximum")
+                .type(DeductionType.PERCENTAGE)
+                .percentage(new BigDecimal("100.00"))
+                .build();
+        SalaryStructure structure = SalaryStructure.builder()
+                .basicSalary(new BigDecimal("1000.00"))
+                .deductions(List.of(zeroDeduction, maximumDeduction))
+                .build();
+
+        PayrollCalculationResult result = calculationService.calculateForSalaryStructure(structure);
+
+        assertEquals(new BigDecimal("1000.00"), result.getDeductionsAmount());
+        assertEquals(BigDecimal.ZERO.setScale(2), result.getNetPay());
+    }
+
+    @Test
+    void calculateForSalaryStructureRejectsNegativeFixedDeduction() {
+        Deduction negativeDeduction = Deduction.builder()
+                .name("Negative")
+                .type(DeductionType.FIXED)
+                .amount(new BigDecimal("-1.00"))
+                .build();
+        SalaryStructure structure = SalaryStructure.builder()
+                .basicSalary(new BigDecimal("1000.00"))
+                .deductions(List.of(negativeDeduction))
+                .build();
+
+        assertThrows(PayrollProcessingException.class,
+                () -> calculationService.calculateForSalaryStructure(structure));
+    }
+
+    @Test
+    void calculateForSalaryStructureRejectsNegativeAllowance() {
+        SalaryStructure structure = SalaryStructure.builder()
+                .basicSalary(new BigDecimal("1000.00"))
+                .housingAllowance(new BigDecimal("-1.00"))
+                .deductions(new ArrayList<>())
+                .build();
+
+        assertThrows(PayrollProcessingException.class,
+                () -> calculationService.calculateForSalaryStructure(structure));
+    }
+
+    @Test
+    void payrollAmountsUseHalfUpTwoDecimalRounding() {
+        PayrollCalculationResult result = calculationService.calculateNetPay(
+                new BigDecimal("1000.005"),
+                new BigDecimal("0.005"),
+                new BigDecimal("100.004"),
+                new BigDecimal("50.004"));
+
+        assertEquals(new BigDecimal("1000.01"), result.getBasicSalary());
+        assertEquals(new BigDecimal("0.01"), result.getAllowances());
+        assertEquals(new BigDecimal("100.00"), result.getDeductionsAmount());
+        assertEquals(new BigDecimal("50.00"), result.getTaxAmount());
+        assertEquals(new BigDecimal("1000.02"), result.getGrossPay());
+        assertEquals(new BigDecimal("850.02"), result.getNetPay());
     }
 }
